@@ -258,6 +258,7 @@ setup(
         "dev": [
             "pytest",
             "pytest-xdist",
+            "pytest-rerunfailures",
             "pytest-timeout",
             "psutil",
             "pybind11-stubgen",
