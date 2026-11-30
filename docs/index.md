@@ -4,7 +4,7 @@ firstpage:
 lastpage:
 ---
 
-```{project-logo} _static/img/vizdoom-text.png
+```{project-logo} _static/img/vizdoom-text-transparent.png
 :alt: Gymnasium Logo
 :class: farama-black-logo-invert
 ```
