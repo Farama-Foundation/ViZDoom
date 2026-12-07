@@ -98,7 +98,7 @@ html_favicon = "_static/img/favicon.svg"
 html_theme_options = {
     "light_logo": "img/vizdoom-black.svg",
     "dark_logo": "img/vizdoom-white.svg",
-    "gtag": "G-6H9C8TWXZ8",
+    "gtag": "G-2WTYRRTM02",
     "description": "",
     "image": "img/vizdoom-github.png",
     "versioning": True,
