@@ -7,15 +7,16 @@
     <meta property="og:title" content="ViZDoom Documentation" />
     <meta property="og:type" content="website" />
     <meta property="og:description" content="" />
-    <meta property="og:url" content="https://vizdoom.farama.org/environments/slade_config.html" /><meta property="og:image" content="https://vizdoom.farama.org/_static/img/vizdoom-github.png" /><meta name="twitter:card" content="summary_large_image"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../../genindex/" /><link rel="search" title="Search" href="../../search/" /><link rel="next" title="Development Guide" href="../../dev/dev_guide/" /><link rel="prev" title="Creating a custom environment" href="../creating_custom/" />
-        <link rel="canonical" href="https://vizdoom.farama.org/environments/slade_config.html" />
+    <meta property="og:url" content="https://vizdoom.farama.org/environments/slade_config/" /><meta property="og:image" content="https://vizdoom.farama.org/_static/img/vizdoom-github.png" /><meta name="twitter:card" content="summary_large_image"><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <link rel="shortcut icon" href="../../_static/favicon.svg"/><!-- Generated with Sphinx 7.4.7 and Celshast 0.0.2 -->
+<link rel="alternate" type="text/markdown" href="../slade_config.md" /><link rel="index" title="Index" href="../../genindex/" /><link rel="search" title="Search" href="../../search/" /><link rel="next" title="Development Guide" href="../../dev/dev_guide/" /><link rel="prev" title="Creating a custom environment" href="../creating_custom/" />
+        <link rel="canonical" href="https://vizdoom.farama.org/environments/slade_config/" />
+
+    <link rel="shortcut icon" href="../../_static/favicon.svg"/><!-- Generated with Sphinx 7.4.7 and Celshast 0.0.3 -->
         <title>SLADE configuration guide - ViZDoom Documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../../_static/styles/celshast.css?v=c1bb3f29" />
-    <link rel="stylesheet" type="text/css" href="../../_static/styles/celshast-extensions.css?v=88aa31df" />
+    <link rel="stylesheet" type="text/css" href="../../_static/styles/celshast-extensions.css?v=229a3378" />
     
     
 
@@ -329,7 +330,7 @@ It is also available as a Flatpak on <a class="reference external" href="https:/
 <figure class="align-default">
 <img alt="SLADE new window" src="../../_images/slade_new_window.png" />
 </figure>
-<p>After installing and starting SLADE, you need to configure the base resource paths. Go to <code class="docutils literal notranslate"><span class="pre">Edit</span></code> -&gt; <code class="docutils literal notranslate"><span class="pre">Preferences</span></code> -&gt; <code class="docutils literal notranslate"><span class="pre">Editing</span></code> -&gt; <code class="docutils literal notranslate"><span class="pre">Base</span> <span class="pre">Resource</span> <span class="pre">Archive</span></code>. You need to add the path to the Doom2 WAD file (or any other IWAD file you want to use). If you do not have the Doom2 WAD file, you can use the free <a class="reference external" href="https://freedoom.github.io/">Freedoom2</a> WAD file. It is distributed as a part of ViZDoom package. You can also download Freedoom from <a class="reference external" href="https://freedoom.github.io/downloads/">here</a>.</p>
+<p>After installing and starting SLADE, you need to configure the base resource paths. Go to <code class="docutils literal notranslate"><span class="pre">Edit</span></code> -&gt; <code class="docutils literal notranslate"><span class="pre">Preferences</span></code> -&gt; <code class="docutils literal notranslate"><span class="pre">Editing</span></code> -&gt; <code class="docutils literal notranslate"><span class="pre">Base</span> <span class="pre">Resource</span> <span class="pre">Archive</span></code>. You need to add the path to the Doom2 WAD file (or any other IWAD file you want to use). If you do not have the Doom2 WAD file, you can use the free <a class="reference external" href="https://freedoom.github.io/">Freedoom2</a> WAD file. It is distributed as a part of ViZDoom package. You can also download Freedoom from <a class="reference external" href="https://freedoom.github.io/download.html">here</a>.</p>
 <p>Click on the <code class="docutils literal notranslate"><span class="pre">Add</span> <span class="pre">archive</span></code> button and add the path to the base WAD file. In our case, it is <code class="docutils literal notranslate"><span class="pre">/home/marek/ViZDoom/venv/lib/python-3.13/site-packages/vizdoom/freedoom2.wad</span></code>, but can be also <code class="docutils literal notranslate"><span class="pre">doom2.wad</span></code> or any other IWAD file you want to use.
 All default WAD files available in ViZDoom are created for Doom/Freedoom 2 games.
 Then in the <code class="docutils literal notranslate"><span class="pre">ZDoom</span> <span class="pre">PK3</span> <span class="pre">Path</span></code> below select <code class="docutils literal notranslate"><span class="pre">vizdoom.pk3</span></code> file located in the ViZDoom package. In our case, it is <code class="docutils literal notranslate"><span class="pre">/home/marek/ViZDoom/venv/lib/python-3.13/site-packages/vizdoom/vizdoom.pk3</span></code>.
@@ -532,7 +533,7 @@ Map editor allows you to run the map directly from the editor. It will ask you t
     <script src="../../_static/documentation_options.js?v=a5603611"></script>
     <script src="../../_static/doctools.js?v=9a2dae69"></script>
     <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
-    <script src="../../_static/scripts/celshast.js?v=704c8ef9"></script>
+    <script src="../../_static/scripts/celshast.js?v=87571037"></script>
     
     <script defer src="https://farama.org/assets/docs/shared.js"></script>
 

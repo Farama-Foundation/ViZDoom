@@ -1,0 +1,43 @@
+# ViZDoom
+
+> ViZDoom is a Doom-based AI research platform for reinforcement learning from raw visual information. It lets agents play Doom through a C++ library with Python bindings, and provides Gymnasium environments for its default scenarios.
+
+Key points for using ViZDoom:
+
+- Install with `pip install vizdoom` (wheels for Linux, macOS and Windows; building from source needs CMake, Boost and SDL2).
+- Gymnasium environments are registered by importing the wrapper: `import gymnasium; from vizdoom import gymnasium_wrapper; env = gymnasium.make("VizdoomBasic-v1")`. IDs include `VizdoomBasic-v1`, `VizdoomDeadlyCorridor-v1`, `VizdoomDefendCenter-v1`, `VizdoomHealthGathering-v1`, `VizdoomMyWayHome-v1` and `VizdoomDeathmatch-v1`. Each has a `-MultiBinary` variant (e.g., `VizdoomBasic-MultiBinary-v1`) that lets the agent press several buttons at once, which is recommended.
+- The native Python API is the `vizdoom.DoomGame` class: `game = vzd.DoomGame(); game.load_config(os.path.join(vzd.scenarios_path, "basic.cfg")); game.init()`. It mirrors the C++ API, using `snake_case` instead of `camelCase`.
+- Scenarios are `.wad` maps with `.cfg` configuration files, and can be created with Doom map editors such as SLADE.
+
+Every page is also available as markdown by replacing the trailing `/` of its URL with `.md` (e.g., https://vizdoom.farama.org/introduction/python_quickstart.md), as linked below. These URLs are for the latest release; the docs for the main branch and older releases are at `https://vizdoom.farama.org/main/` and `https://vizdoom.farama.org/v<version>/`.
+
+## Introduction
+
+- [Python quick start](https://vizdoom.farama.org/introduction/python_quickstart.md): Installing ViZDoom on Linux, macOS and Windows, and the original Doom assets
+- [APIs and wrappers](https://vizdoom.farama.org/introduction/apis_and_wrappers.md): The C++ and Python APIs, the Gymnasium and Gym wrappers, and the Julia, Lua and Java APIs
+
+## API
+
+- [Python API](https://vizdoom.farama.org/api/python.md): [DoomGame](https://vizdoom.farama.org/api/python/doom_game.md), [GameState](https://vizdoom.farama.org/api/python/game_state.md), [enums](https://vizdoom.farama.org/api/python/enums.md) (buttons, game variables, modes, screen formats), [utilities](https://vizdoom.farama.org/api/python/utils.md), [exceptions](https://vizdoom.farama.org/api/python/exceptions.md), and the [Gymnasium](https://vizdoom.farama.org/api/python/gymnasium_wrapper.md) and [Gym](https://vizdoom.farama.org/api/python/gym_wrapper.md) environment wrappers
+- [C++ API](https://vizdoom.farama.org/api/cpp.md): [DoomGame](https://vizdoom.farama.org/api/cpp/doom_game.md), [GameState](https://vizdoom.farama.org/api/cpp/game_state.md), [enums](https://vizdoom.farama.org/api/cpp/enums.md), [exceptions](https://vizdoom.farama.org/api/cpp/exceptions.md) and [utilities](https://vizdoom.farama.org/api/cpp/utils.md)
+- [Configuration files](https://vizdoom.farama.org/api/configuration_files.md): The `.cfg` configuration file format
+
+## Environments
+
+- [Default scenarios/environments](https://vizdoom.farama.org/environments/default.md): The built-in scenarios (Basic, Deadly Corridor, Deathmatch, Defend the Center, Defend the Line, Health Gathering, My Way Home, Predict Position, Take Cover), their Gymnasium IDs and the MultiBinary variants
+- [Playing original Doom levels](https://vizdoom.farama.org/environments/original_doom_levels.md): Playing the original Doom, Doom 2 and Freedoom levels
+- [Third-party environments](https://vizdoom.farama.org/environments/third_party.md): Libraries that build on ViZDoom
+- [Creating a custom environment](https://vizdoom.farama.org/environments/creating_custom.md): Creating custom scenarios with Doom map editors
+- [SLADE configuration guide](https://vizdoom.farama.org/environments/slade_config.md): Configuring the SLADE editor for ViZDoom maps
+
+## Development
+
+- [Development Guide](https://vizdoom.farama.org/dev/dev_guide.md): Working on ViZDoom with an editable install
+- [Building from source](https://vizdoom.farama.org/dev/building_from_source.md): Building ViZDoom from source on each platform
+
+## Optional
+
+- [FAQ](https://vizdoom.farama.org/faq/index.md)
+- [How to cite](https://vizdoom.farama.org/citation/index.md)
+- [Release notes](https://vizdoom.farama.org/release_notes/index.md)
+- [Source code](https://github.com/Farama-Foundation/ViZDoom)
