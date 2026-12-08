@@ -2,7 +2,11 @@
 [![PyPI version](https://badge.fury.io/py/vizdoom.svg)](https://badge.fury.io/py/vizdoom) [![Build and test](https://github.com/Farama-Foundation/ViZDoom/actions/workflows/build-and-test.yml/badge.svg)](https://github.com/Farama-Foundation/ViZDoom/actions/workflows/build-and-test.yml) [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://pre-commit.com/) [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Farama-Foundation/ViZDoom/main/readme-logo-grey.png" width="500px"/>
+  <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/_static/img/vizdoom-text-transparent-white.png">
+      <source media="(prefers-color-scheme: light)" srcset="docs/_static/img/vizdoom-text-transparent.png">
+      <img alt="ViZDoom" src="https://raw.githubusercontent.com/Farama-Foundation/ViZDoom/main/docs/_static/img/vizdoom-text-transparent.png" width="500px">
+    </picture>
 </p>
 
 ViZDoom allows developing AI **bots that play Doom using only visual information** (the screen buffer). It is primarily intended for research in machine visual learning, and deep reinforcement learning, in particular.
