@@ -1,0 +1,7 @@
+# Generated example outputs
+examples/output/
+
+# Build and OS artifacts
+*.egg-info/
+__pycache__/
+.DS_Store
