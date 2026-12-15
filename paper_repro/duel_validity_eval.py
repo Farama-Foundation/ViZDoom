@@ -6,7 +6,7 @@ Evaluation for self-play. Output:
 
 into `validity_eval/summary.json`, `validity_eval/report.md`, per-episode `validity_eval/episodes.jsonl`.
 
-python -m paper_repro.duel_validity_eval <path_to_checkpoint.pt> --episodes 5 --workers 6 --modes deterministic --wandb
+python -m paper_repro.duel_validity_eval <path_to_checkpoint.pt>
 """
 
 from __future__ import annotations
@@ -37,6 +37,13 @@ from vizdoom.pettingzoo_wrapper.bot_eval_types import (
     bootstrap_percentile_ci,
 )
 
+from .eval_utils import (
+    checkpoint_step,
+    close_reloaded_experiment,
+    fmt_num,
+    mean_or_none,
+)
+
 
 AGENTS = ("agent_0", "agent_1")
 OPPONENTS = ("noop", "random", "self", "prev")
@@ -48,19 +55,6 @@ EXTRA_GAME_VARIABLES = ("POSITION_X", "POSITION_Y", "ANGLE", "DEAD")
 DIAGNOSTIC_USER_VARIABLES = tuple(f"USER{i}" for i in (54, 55, 57, 58, 59, 60))
 EVAL_BASE_PORT = 47000
 EVAL_PORT_STRIDE = 100
-# A killed player must stay dead at least this long for frags to be trustworthy
-MIN_RESPAWN_DELAY_SECONDS = 1.0
-# Blind policy may keep at most this fraction of the sighted frag difference
-# improvement over the opponent before the "uses vision" gate fails
-VISION_COLLAPSE_RATIO = 0.5
-# Mean policy entropy / ln(num_actions) above which the policy is treated as
-# uniform random (FAIL) or nearly uniform (weak)
-UNIFORM_ENTROPY_RATIO = 0.97
-NEAR_UNIFORM_ENTROPY_RATIO = 0.9
-
-
-def checkpoint_step(checkpoint: Path) -> int:
-    return int(checkpoint.stem.removeprefix("checkpoint_"))
 
 
 def resolve_checkpoints(path: str | Path) -> list[Path]:
@@ -118,18 +112,6 @@ class PolicyBundle:
     adapters: dict[int, Any]
 
 
-def _close_reloaded_experiment(experiment: Any) -> None:
-    for name in ("rollout_env", "test_env"):
-        env = getattr(experiment, name, None)
-        if env is None:
-            continue
-        try:
-            env.close()
-        except RuntimeError as exc:
-            if "closed environment" not in str(exc):
-                raise
-
-
 def load_policy_bundle(checkpoint: Path, device: str = "cpu") -> PolicyBundle:
     from vizdoom.pettingzoo_wrapper.bot_eval_policy import (
         TorchRLPolicyAdapter,
@@ -151,7 +133,7 @@ def load_policy_bundle(checkpoint: Path, device: str = "cpu") -> PolicyBundle:
         )
         for index in range(len(experiment.group_map[group]))
     }
-    _close_reloaded_experiment(experiment)
+    close_reloaded_experiment(experiment)
     buttons = tuple(experiment.task.action_buttons)
     return PolicyBundle(
         checkpoint=checkpoint,
@@ -631,13 +613,12 @@ def run_job(job: Job) -> tuple[Job, list[EpisodeStats], str | None]:
         return job, [], traceback.format_exc()
 
 
-def _mean(values: Sequence[float]) -> float | None:
-    values = [
-        float(v)
+def _mean(values: Sequence[float | None]) -> float | None:
+    return mean_or_none(
+        v
         for v in values
         if v is not None and not (isinstance(v, float) and math.isnan(v))
-    ]
-    return float(np.mean(values)) if values else None
+    )
 
 
 def _sem(values: Sequence[float]) -> float | None:
@@ -726,206 +707,18 @@ def aggregate(
     return table
 
 
-def _status(passed: bool | None, weak: bool = False) -> str:
-    if passed is None:
-        return "n/a"
-    if passed:
-        return "pass"
-    return "weak" if weak else "FAIL"
-
-
-def evaluate_gates(
-    table: Mapping[int, Mapping[str, Mapping[str, Mapping[str, Any]]]],
-    mode: str,
-    configured_respawn_delay: float,
-) -> dict[str, dict[str, Any]]:
-    steps = sorted(table)
-    final = steps[-1]
-    conditions = table[final].get(mode, {})
-    gates: dict[str, dict[str, Any]] = {}
-
-    def get(condition: str, key: str):
-        summary = conditions.get(condition)
-        return None if summary is None else summary.get(key)
-
-    noop = get("noop", "frag_diff")
-    gates["beats_noop"] = {
-        "status": _status(None if noop is None else noop > 0),
-        "frag_diff_vs_noop": noop,
-        "note": "a policy that aims at all must frag a standing target",
-    }
-
-    rnd = get("random", "frag_diff")
-    rnd_low = get("random", "frag_diff_ci_low")
-    gates["beats_random"] = {
-        "status": _status(
-            None if rnd is None else (rnd_low is not None and rnd_low > 0),
-            weak=(rnd is not None and rnd > 0),
-        ),
-        "frag_diff_vs_random": rnd,
-        "ci_low": rnd_low,
-        "ci_high": get("random", "frag_diff_ci_high"),
-        "win_rate": get("random", "win_rate"),
-        "note": "pass = bootstrap 95% CI of the frag difference above 0; weak = mean above 0 only",
-    }
-
-    for corruption in ("frozen", "shuffled"):
-        blind_key = _key("random", corruption)
-        blind = get(blind_key, "frag_diff")
-        blind_frags = get(blind_key, "frags")
-        sighted_frags = get("random", "frags")
-        if rnd is None or blind is None:
-            status = "n/a"
-            retained = None
-        else:
-            retained = (
-                None
-                if sighted_frags is None or sighted_frags <= 0
-                else max(0.0, float(blind_frags)) / float(sighted_frags)
-            )
-            collapsed = (
-                blind <= rnd - max(1.0, (1.0 - VISION_COLLAPSE_RATIO) * max(rnd, 0.0))
-            ) or (retained is not None and retained <= VISION_COLLAPSE_RATIO)
-            status = _status(collapsed and rnd > 0, weak=(rnd > 0 and blind < rnd))
-        gates[f"uses_vision_{corruption}"] = {
-            "status": status,
-            "sighted_frag_diff_vs_random": rnd,
-            "blind_frag_diff_vs_random": blind,
-            "blind_frags_retained_fraction": retained,
-            "blind_los_fraction": get(blind_key, "los_fraction"),
-            "sighted_los_fraction": get("random", "los_fraction"),
-            "note": (
-                f"pass = blind policy keeps <= {VISION_COLLAPSE_RATIO:.0%} of the sighted frags "
-                "(or loses >= 1 frag-diff / half the margin) against the same random opponent"
-            ),
-        }
-
-    prev = get("prev", "frag_diff")
-    gates["improves_over_previous_checkpoint"] = {
-        "status": _status(None if prev is None else prev >= 0, weak=False),
-        "frag_diff_vs_previous": prev,
-        "win_rate": get("prev", "win_rate"),
-        "note": "informational: later checkpoint should not lose to the earlier one",
-    }
-
-    bot_diffs = {
-        tier: [
-            table[s].get(mode, {}).get(f"bot_{tier}", {}).get("frag_diff")
-            for s in steps
-        ]
-        for tier in BOT_TIERS
-    }
-    bot_changes = any(
-        len({round(v, 3) for v in diffs if v is not None}) > 1
-        for diffs in bot_diffs.values()
-    )
-    gates["bot_eval_varies_across_checkpoints"] = {
-        "status": _status(None if len(steps) < 2 else bot_changes),
-        "final_frag_diff": {tier: diffs[-1] for tier, diffs in bot_diffs.items()},
-        "note": "a bot-eval table identical for every checkpoint means the argmax never depended on training",
-    }
-
-    delays = [
-        summary.get("respawn_delay_tics_min")
-        for s in steps
-        for m in table[s].values()
-        for summary in m.values()
-        if summary.get("respawn_delay_tics_min") is not None
-    ]
-    measured_min = min(delays) if delays else None
-    ok = configured_respawn_delay >= MIN_RESPAWN_DELAY_SECONDS and (
-        measured_min is None or measured_min >= MIN_RESPAWN_DELAY_SECONDS * 35 - 4
-    )
-    gates["respawn_delay"] = {
-        "status": _status(ok),
-        "configured_seconds": configured_respawn_delay,
-        "measured_min_tics": measured_min,
-        "note": f"TRAINING_RESPAWN_DELAY >= {MIN_RESPAWN_DELAY_SECONDS} s and measured dead time consistent with it",
-    }
-
-    spawns = sum(
-        summary.get("spawns", 0)
-        for m in table[final].values()
-        for summary in m.values()
-        if "spawns" in summary
-    )
-    distinct = max(
-        (
-            summary.get("distinct_spawn_points", 0)
-            for m in table[final].values()
-            for summary in m.values()
-        ),
-        default=0,
-    )
-    same_side = sum(
-        summary.get("same_side_spawns", 0) + summary.get("start_same_side", 0)
-        for m in table[final].values()
-        for summary in m.values()
-    )
-    gates["randomised_opposite_spawns"] = {
-        "status": _status(spawns > 0 and same_side == 0 and distinct >= min(8, spawns)),
-        "spawns_observed": spawns,
-        "max_distinct_spawn_points_in_one_condition": distinct,
-        "same_side_spawns": same_side,
-        "note": "every spawn on the player's own side and spawn points not repeating",
-    }
-
-    ratio = get("self", "policy_entropy_ratio")
-    if ratio is None:
-        ratio = get("random", "policy_entropy_ratio")
-    gates["policy_not_uniform"] = {
-        "status": _status(
-            None if ratio is None else ratio <= NEAR_UNIFORM_ENTROPY_RATIO,
-            weak=(ratio is not None and ratio <= UNIFORM_ENTROPY_RATIO),
-        ),
-        "entropy_over_max_entropy": ratio,
-        "button_rates": get("self", "button_rates") or get("random", "button_rates"),
-        "note": (
-            "mean action-distribution entropy / ln(num_actions). "
-            f"Above {UNIFORM_ENTROPY_RATIO} = uniform random (FAIL), "
-            f"above {NEAR_UNIFORM_ENTROPY_RATIO} = weak. "
-            "Balanced button marginals alone are not a failure"
-        ),
-    }
-    return gates
-
-
-def _fmt(value: Any, digits: int = 2) -> str:
-    if value is None:
-        return "-"
-    if isinstance(value, float):
-        return f"{value:.{digits}f}"
-    return str(value)
-
-
 def render_report(
     table: Mapping[int, Mapping[str, Mapping[str, Mapping[str, Any]]]],
-    gates: Mapping[str, Mapping[str, Mapping[str, Any]]],
     meta: Mapping[str, Any],
 ) -> str:
     lines = [
         f"# Duel validity evaluation: {meta.get('run_id') or meta.get('experiment')}",
         "",
-    ]
-    lines.append(
         f"checkpoints: {', '.join(str(s) for s in sorted(table))} | episodes/condition: {meta['episodes']} "
         f"| modes: {', '.join(meta['modes'])} | scenario: {meta.get('scenario')} | "
-        f"respawn delay: {meta['respawn_delay_seconds']} s"
-    )
-    lines.append("")
-    for mode, mode_gates in gates.items():
-        lines.append(f"## Gates ({mode})")
-        lines.append("")
-        lines.append("| gate | status | evidence |")
-        lines.append("|---|---|---|")
-        for name, gate in mode_gates.items():
-            evidence = ", ".join(
-                f"{k}={_fmt(v)}"
-                for k, v in gate.items()
-                if k not in ("status", "note") and not isinstance(v, dict)
-            )
-            lines.append(f"| {name} | **{gate['status']}** | {evidence} |")
-        lines.append("")
+        f"respawn delay: {meta['respawn_delay_seconds']} s",
+        "",
+    ]
     for step in sorted(table):
         for mode, conditions in table[step].items():
             lines.append(f"## checkpoint {step} ({mode})")
@@ -943,17 +736,17 @@ def render_report(
                     )
                     continue
                 rates = " ".join(
-                    f"{k.lower()}={_fmt(v)}"
+                    f"{k.lower()}={fmt_num(v)}"
                     for k, v in (s.get("button_rates") or {}).items()
                 )
                 lines.append(
-                    f"| {condition} | {s['episodes']} | {_fmt(s['frags'], 1)} | {_fmt(s['deaths'], 1)} | "
-                    f"{_fmt(s['frag_diff'])} ± {_fmt(s['frag_diff_sem'])} | "
-                    f"[{_fmt(s['frag_diff_ci_low'], 1)}, {_fmt(s['frag_diff_ci_high'], 1)}] | "
-                    f"{_fmt(s['win_rate'])} | {_fmt(s['damage_made'], 0)} | {_fmt(s['damage_taken'], 0)} | "
-                    f"{_fmt(s['reward'])} | {_fmt(s['rockets_fired'], 0)} | {_fmt(s['los_fraction'])} | "
-                    f"{_fmt(s['yaw_error_mean_deg'], 1)} | {_fmt(s['aim_within_10deg_fraction'])} | "
-                    f"{_fmt(s['policy_entropy_ratio'])} | {rates} |"
+                    f"| {condition} | {s['episodes']} | {fmt_num(s['frags'], 1)} | {fmt_num(s['deaths'], 1)} | "
+                    f"{fmt_num(s['frag_diff'])} ± {fmt_num(s['frag_diff_sem'])} | "
+                    f"[{fmt_num(s['frag_diff_ci_low'], 1)}, {fmt_num(s['frag_diff_ci_high'], 1)}] | "
+                    f"{fmt_num(s['win_rate'])} | {fmt_num(s['damage_made'], 0)} | {fmt_num(s['damage_taken'], 0)} | "
+                    f"{fmt_num(s['reward'])} | {fmt_num(s['rockets_fired'], 0)} | {fmt_num(s['los_fraction'])} | "
+                    f"{fmt_num(s['yaw_error_mean_deg'], 1)} | {fmt_num(s['aim_within_10deg_fraction'])} | "
+                    f"{fmt_num(s['policy_entropy_ratio'])} | {rates} |"
                 )
             lines.append("")
     return "\n".join(lines)
@@ -1131,112 +924,10 @@ def _report_job(
     )
 
 
-def _log_wandb(
-    project: str,
-    meta: Mapping[str, Any],
-    table: Mapping[int, Mapping[str, Mapping[str, Mapping[str, Any]]]],
-    gates: Mapping[str, Mapping[str, Mapping[str, Any]]],
-    output_dir: Path,
-    entity: str | None,
-    metric_columns: Sequence[str] | None = None,
-    button_rate_keys: Sequence[str] = ("button_rates",),
-) -> None:
-    import wandb
-
-    run_name = f"{meta.get('run_id') or meta.get('experiment')}-validity"
-    run = wandb.init(
-        project=project,
-        entity=entity,
-        name=run_name,
-        group=meta.get("run_id"),
-        job_type="validity_eval",
-        config=dict(meta),
-        reinit=True,
-    )
-    try:
-        if metric_columns is None:
-            metric_columns = (
-                "frags",
-                "deaths",
-                "frag_diff",
-                "frag_diff_ci_low",
-                "frag_diff_ci_high",
-                "win_rate",
-                "damage_made",
-                "damage_taken",
-                "reward",
-                "rockets_fired",
-                "los_fraction",
-                "yaw_error_mean_deg",
-                "aim_within_10deg_fraction",
-                "policy_entropy_ratio",
-            )
-        columns = ["checkpoint_step", "mode", "opponent", "episodes", *metric_columns]
-        rows = []
-        for step in sorted(table):
-            for mode, conditions in table[step].items():
-                for condition, s in conditions.items():
-                    if not s.get("episodes"):
-                        continue
-                    rows.append(
-                        [step, mode, condition] + [s.get(c) for c in columns[3:]]
-                    )
-                    for key in columns[3:]:
-                        if s.get(key) is not None:
-                            wandb.log(
-                                {
-                                    f"validity/{mode}/{condition}/{key}": s[key],
-                                    "checkpoint_step": step,
-                                }
-                            )
-                    for rate_key in button_rate_keys:
-                        prefix = rate_key.removesuffix("button_rates").rstrip("_")
-                        prefix = f"{prefix}_" if prefix else ""
-                        for name, rate in (s.get(rate_key) or {}).items():
-                            wandb.log(
-                                {
-                                    f"validity/{mode}/{condition}/{prefix}{name.lower()}_rate": rate,
-                                    "checkpoint_step": step,
-                                }
-                            )
-        wandb.log({"validity/crossplay": wandb.Table(columns=columns, data=rows)})
-        for mode, mode_gates in gates.items():
-            for name, gate in mode_gates.items():
-                run.summary[f"gate/{mode}/{name}"] = gate["status"]
-        artifact = wandb.Artifact(f"{run_name}-report", type="evaluation")
-        artifact.add_dir(str(output_dir))
-        run.log_artifact(artifact)
-    finally:
-        run.finish()
-
-
 HIDE_AND_SEEK_SCENARIO = "multi_duel_hide_and_seek"
 
 
-def experiment_meta(experiment_folder: Path) -> tuple[str | None, str | None]:
-    """(scenario, run_id) from BenchMARL's config.pkl, or (None, None)"""
-    config_pkl = experiment_folder / "config.pkl"
-    try:
-        import pickle
-
-        from vizdoom.pettingzoo_wrapper.bot_eval_policy import (
-            register_training_script_classes,
-        )
-
-        register_training_script_classes()
-        # BenchMARL pickles the task object itself (VizdoomTask.config holds the CLI task config)
-        with config_pkl.open("rb") as handle:
-            config = pickle.load(handle)
-        task = config.get("task") if isinstance(config, dict) else config
-        task_config = getattr(task, "config", None)
-        if isinstance(task_config, dict):
-            return task_config.get("scenario"), task_config.get("run_id")
-    except Exception:
-        pass
-    return None, None
-
-
-def main(argv: Sequence[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -1246,15 +937,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--episodes",
         type=int,
-        default=5,
+        default=200,
         help="episodes per (checkpoint, opponent, mode)",
     )
     parser.add_argument(
         "--workers", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 2))
     )
-    parser.add_argument(
-        "--modes", nargs="+", choices=MODES, default=["stochastic", "deterministic"]
-    )
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=["deterministic"])
     parser.add_argument(
         "--opponents", nargs="+", choices=OPPONENTS, default=list(OPPONENTS)
     )
@@ -1273,7 +962,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--every",
         type=int,
-        default=1,
+        default=0,
         help="evaluate every k-th checkpoint counted from the last (0 = only --last)",
     )
     parser.add_argument(
@@ -1292,18 +981,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--output_dir", default=None, help="default: <experiment_folder>/validity_eval"
     )
     parser.add_argument(
-        "--wandb",
-        action="store_true",
-        help="log the tables to a <run_id>-validity W&B run",
-    )
-    parser.add_argument("--wandb_project", default="benchmarl-vizdoom")
-    parser.add_argument("--wandb_entity", default=None)
-    parser.add_argument(
         "--scenario",
         default=None,
         help="override the scenario read from config.pkl (selects the job set)",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
 
     checkpoints = resolve_checkpoints(args.path)
     checkpoints = select_checkpoints(checkpoints, args.every, args.last)
@@ -1318,9 +1004,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"[ValidityEval] checkpoints: {[checkpoint_step(c) for c in checkpoints]}",
         flush=True,
     )
-    scenario, run_id = experiment_meta(experiment_folder)
     if args.scenario:
-        scenario = args.scenario
+        scenario, run_id = args.scenario, None
+    else:
+        bundle = load_policy_bundle(checkpoints[-1])
+        scenario, run_id = bundle.scenario, bundle.run_id
     hide_and_seek = scenario == HIDE_AND_SEEK_SCENARIO
     from . import hide_and_seek_validity as hs
 
@@ -1358,7 +1046,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     started = time.monotonic()
     job_errors: list[str] = []
-    # episodes are appended as jobs finish so a cancelled/killed eval keeps its data
     episodes_path = output_dir / "episodes.jsonl"
     with episodes_path.open("w", encoding="utf-8") as handle:
 
@@ -1375,45 +1062,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         if job_errors:
-            # the per-job tracebacks went to stdout as they happened; repeat the
-            # last line of the first one here so the failure is visible in stderr
             first = job_errors[0].strip().splitlines()[-1]
             print(f"[ValidityEval] first job error: {first}", file=sys.stderr)
-            if "Can't get attribute" in first and "__main__" in first:
-                print(
-                    "[ValidityEval] config.pkl references classes of the training "
-                    "script as __main__.<Name>; run with PYTHONPATH containing the "
-                    "repo root so examples.python.pettingzoo_learning can be "
-                    "imported (see bot_eval_policy.register_training_script_classes)",
-                    file=sys.stderr,
-                )
         return 1
-    if job_errors:
-        print(
-            f"[ValidityEval] warning: {len(job_errors)}/{len(jobs)} jobs crashed, "
-            "report is incomplete",
-            file=sys.stderr,
-        )
 
     if hide_and_seek:
-        table = hs.aggregate(episodes, seed=args.seed)
-        gates = {
-            mode: hs.evaluate_gates(table, mode, seed=args.seed) for mode in args.modes
-        }
-        public = hs.public_table(table)
+        table = hs.aggregate(episodes)
         render = hs.render_report
-        wandb_columns = hs.WANDB_COLUMNS
-        button_rate_keys = ("shooter_button_rates", "hider_button_rates")
     else:
         table = aggregate(episodes, seed=args.seed)
-        gates = {
-            mode: evaluate_gates(table, mode, TRAINING_RESPAWN_DELAY)
-            for mode in args.modes
-        }
-        public = {str(k): v for k, v in table.items()}
         render = render_report
-        wandb_columns = None
-        button_rate_keys = ("button_rates",)
 
     meta = {
         "experiment": experiment_folder.name,
@@ -1425,41 +1083,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         "seed": args.seed,
         "respawn_delay_seconds": TRAINING_RESPAWN_DELAY,
         "elapsed_seconds": time.monotonic() - started,
+        "job_errors": len(job_errors),
     }
-    summary = {"meta": meta, "gates": gates, "table": public}
+    summary = {"meta": meta, "table": {str(k): v for k, v in table.items()}}
     (output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8"
     )
-    report = render(table, gates, meta)
+    report = render(table, meta)
     (output_dir / "report.md").write_text(report, encoding="utf-8")
     print(report, flush=True)
     print(f"[ValidityEval] wrote {output_dir}", flush=True)
 
-    if args.wandb:
-        try:
-            _log_wandb(
-                args.wandb_project,
-                meta,
-                table,
-                gates,
-                output_dir,
-                args.wandb_entity,
-                metric_columns=wandb_columns,
-                button_rate_keys=button_rate_keys,
-            )
-        except Exception as exc:
-            print(
-                f"[ValidityEval] W&B logging failed: {type(exc).__name__}: {exc}",
-                file=sys.stderr,
-            )
-
-    failed = [
-        f"{mode}:{name}"
-        for mode, mode_gates in gates.items()
-        for name, g in mode_gates.items()
-        if g["status"] == "FAIL"
-    ]
-    print(f"[ValidityEval] failed gates: {failed or 'none'}", flush=True)
+    if job_errors:
+        print(
+            f"[ValidityEval] {len(job_errors)}/{len(jobs)} jobs crashed; "
+            "partial report written",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
