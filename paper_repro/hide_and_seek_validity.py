@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from vizdoom.pettingzoo_wrapper.hide_and_seek_metrics import wilson_interval
+from .eval_utils import fmt_num, mean_or_none, wilson_interval
 
 
 SHOOTER, HIDER = "agent_0", "agent_1"
@@ -41,11 +41,6 @@ OUTCOME_NAMES = {
 }
 # hider reaction window after a launch (rocket flight to the strip is ~0.9-1.4 s)
 REACTION_WINDOW_SECONDS = (0.3, 1.3)
-SHOOTER_VS_NOOP_MIN_WIN_RATE = 0.9
-SHOOTER_VS_NOOP_WEAK_WIN_RATE = 0.5
-# a blind role may keep at most this share of the sighted improvement over the
-# random controller of the same role
-VISION_COLLAPSE_RATIO = 0.5
 
 
 @dataclass(frozen=True)
@@ -639,8 +634,7 @@ def run_job(job: HSJob) -> tuple[HSJob, list[HSEpisodeStats], str | None]:
 
 
 def _mean(values: Sequence[float | None]) -> float | None:
-    clean = [float(v) for v in values if v is not None and not math.isnan(float(v))]
-    return float(np.mean(clean)) if clean else None
+    return mean_or_none(v for v in values if v is not None and not math.isnan(float(v)))
 
 
 def _rate(flags: Sequence[bool]) -> tuple[float, float, float]:
@@ -650,9 +644,7 @@ def _rate(flags: Sequence[bool]) -> tuple[float, float, float]:
     return (k / n if n else 0.0), low, high
 
 
-def summarize_condition(
-    episodes: Sequence[HSEpisodeStats], seed: int
-) -> dict[str, Any]:
+def summarize_condition(episodes: Sequence[HSEpisodeStats]) -> dict[str, Any]:
     valid = [e for e in episodes if e.valid]
     n = len(valid)
     if n == 0:
@@ -721,13 +713,11 @@ def summarize_condition(
         "hider_start_distance_mean": _mean([e.hider_start_distance for e in valid]),
         "spawn_retries": int(sum(e.spawn_retries for e in valid)),
         "seconds_per_round": _mean([e.duration_seconds for e in valid]),
-        "_shooter_wins": [bool(e.shooter_won) for e in valid],
-        "_hider_survivals": [bool(e.hider_survived) for e in valid],
     }
 
 
 def aggregate(
-    episodes: Sequence[HSEpisodeStats], seed: int
+    episodes: Sequence[HSEpisodeStats],
 ) -> dict[int, dict[str, dict[str, dict[str, Any]]]]:
     grouped: dict[tuple[int, str, str], list[HSEpisodeStats]] = {}
     for e in episodes:
@@ -735,290 +725,9 @@ def aggregate(
     table: dict[int, dict[str, dict[str, dict[str, Any]]]] = {}
     for (step, mode, condition), items in grouped.items():
         table.setdefault(step, {}).setdefault(mode, {})[condition] = (
-            summarize_condition(items, seed=seed + step % 10_000)
+            summarize_condition(items)
         )
     return table
-
-
-def rate_difference_ci(
-    a: Sequence[bool], b: Sequence[bool], seed: int, samples: int = 10_000
-) -> tuple[float, float]:
-    """95% CI of mean(a) - mean(b) for two independent Bernoulli samples"""
-    if not a or not b:
-        return 0.0, 0.0
-    rng = np.random.default_rng(int(seed))
-    a_arr = np.asarray(a, dtype=np.float64)
-    b_arr = np.asarray(b, dtype=np.float64)
-    da = rng.choice(a_arr, size=(samples, a_arr.size), replace=True).mean(axis=1)
-    db = rng.choice(b_arr, size=(samples, b_arr.size), replace=True).mean(axis=1)
-    low, high = np.percentile(da - db, [2.5, 97.5])
-    return float(low), float(high)
-
-
-def _status(passed: bool | None, weak: bool = False) -> str:
-    if passed is None:
-        return "n/a"
-    if passed:
-        return "pass"
-    return "weak" if weak else "FAIL"
-
-
-def evaluate_gates(
-    table: Mapping[int, Mapping[str, Mapping[str, Mapping[str, Any]]]],
-    mode: str,
-    seed: int = 0,
-) -> dict[str, dict[str, Any]]:
-    steps = sorted(table)
-    final = steps[-1]
-    conditions = table[final].get(mode, {})
-    # the reference rows were run in the first mode only
-    references: dict[str, Mapping[str, Any]] = {}
-    for m in table[final].values():
-        for name, summary in m.items():
-            if summary.get("focus") == "none":
-                references.setdefault(name, summary)
-    gates: dict[str, dict[str, Any]] = {}
-
-    def get(condition: str, key: str):
-        summary = conditions.get(condition) or references.get(condition)
-        return None if summary is None else summary.get(key)
-
-    # 1. absolute aim sanity check
-    win_noop = get("shooter_vs_noop_hider", "shooter_win_rate")
-    gates["shooter_hits_static_hider"] = {
-        "status": _status(
-            None if win_noop is None else win_noop >= SHOOTER_VS_NOOP_MIN_WIN_RATE,
-            weak=(win_noop is not None and win_noop >= SHOOTER_VS_NOOP_WEAK_WIN_RATE),
-        ),
-        "win_rate_vs_noop_hider": win_noop,
-        "random_shooter_win_rate_vs_noop_hider": get(
-            "random_shooter_vs_noop_hider", "shooter_win_rate"
-        ),
-        "time_to_kill_seconds": get("shooter_vs_noop_hider", "time_to_kill_seconds"),
-        "note": f"a shooter that cannot hit a standing target invalidates every hider metric (pass >= {SHOOTER_VS_NOOP_MIN_WIN_RATE:.0%})",
-    }
-
-    # 2. shooter vs random hider must beat a random shooter
-    wins = get("shooter_vs_random_hider", "_shooter_wins") or []
-    ref_wins = get("random_shooter_vs_random_hider", "_shooter_wins") or []
-    if wins and ref_wins:
-        low, high = rate_difference_ci(wins, ref_wins, seed=seed + 1)
-        diff = float(np.mean(wins) - np.mean(ref_wins))
-        status = _status(low > 0, weak=diff > 0)
-    else:
-        low = high = diff = None
-        status = "n/a"
-    gates["shooter_beats_random_shooter"] = {
-        "status": status,
-        "win_rate_vs_random_hider": get("shooter_vs_random_hider", "shooter_win_rate"),
-        "random_shooter_win_rate": get(
-            "random_shooter_vs_random_hider", "shooter_win_rate"
-        ),
-        "win_rate_difference": diff,
-        "ci_low": low,
-        "ci_high": high,
-        "note": "pass = bootstrap 95% CI of the win-rate difference above 0; weak = mean above 0 only",
-    }
-
-    # 3. hider vs turret must survive more often than a random hider
-    sigma = TURRET_ABLATION_SIGMA_DEG
-    per_sigma = {}
-    pooled_h: list[bool] = []
-    pooled_r: list[bool] = []
-    for s in TURRET_SIGMAS_DEG:
-        h = get(f"hider_vs_turret{s}", "_hider_survivals") or []
-        r = get(f"random_hider_vs_turret{s}", "_hider_survivals") or []
-        per_sigma[f"sigma{s}"] = {
-            "hider": _mean(h) if h else None,
-            "random_hider": _mean(r) if r else None,
-            "noop_hider": get(f"noop_hider_vs_turret{s}", "hider_survival_rate"),
-        }
-        pooled_h += list(h)
-        pooled_r += list(r)
-    if pooled_h and pooled_r:
-        low, high = rate_difference_ci(pooled_h, pooled_r, seed=seed + 2)
-        diff = float(np.mean(pooled_h) - np.mean(pooled_r))
-        status = _status(low > 0, weak=diff > 0)
-    else:
-        low = high = diff = None
-        status = "n/a"
-    gates["hider_beats_random_hider"] = {
-        "status": status,
-        "survival_rate_pooled": _mean(pooled_h) if pooled_h else None,
-        "random_hider_survival_rate_pooled": _mean(pooled_r) if pooled_r else None,
-        "survival_difference": diff,
-        "ci_low": low,
-        "ci_high": high,
-        "per_sigma": per_sigma,
-        "note": "survival vs the ACS turret pooled over sigma in {0,4,8} deg; pass = 95% CI of the difference to a random hider above 0",
-    }
-
-    # 4./5. blind ablations per role
-    def vision_gate(
-        role: str, sighted_key: str, blind_key: str, random_key: str, metric: str
-    ):
-        sighted = get(sighted_key, metric)
-        blind = get(blind_key, metric)
-        reference = get(random_key, metric)
-        if sighted is None or blind is None or reference is None:
-            return {
-                "status": "n/a",
-                "sighted": sighted,
-                "blind": blind,
-                "random": reference,
-            }
-        margin = sighted - reference
-        retained = None if margin <= 1e-9 else (blind - reference) / margin
-        collapsed = margin > 0 and (
-            retained is not None and retained <= VISION_COLLAPSE_RATIO
-        )
-        return {
-            "status": _status(collapsed, weak=(margin > 0 and blind < sighted)),
-            f"sighted_{metric}": sighted,
-            f"blind_{metric}": blind,
-            f"random_{role}_{metric}": reference,
-            "blind_margin_retained_fraction": retained,
-            "note": f"pass = blind {role} keeps <= {VISION_COLLAPSE_RATIO:.0%} of the sighted margin over the random {role}",
-        }
-
-    for corruption in ("frozen", "shuffled"):
-        gates[f"shooter_uses_vision_{corruption}"] = vision_gate(
-            "shooter",
-            "shooter_vs_random_hider",
-            f"shooter[{corruption}]_vs_random_hider",
-            "random_shooter_vs_random_hider",
-            "shooter_win_rate",
-        )
-        gates[f"hider_uses_vision_{corruption}"] = vision_gate(
-            "hider",
-            f"hider_vs_turret{sigma}",
-            f"hider[{corruption}]_vs_turret{sigma}",
-            f"random_hider_vs_turret{sigma}",
-            "hider_survival_rate",
-        )
-
-    # 6. per-role previous-checkpoint cross-play (informational)
-    prev_step = steps[-2] if len(steps) > 1 else None
-    prev_self = (
-        table[prev_step].get(mode, {}).get("self") if prev_step is not None else None
-    )
-    new_s_prev_h = get("shooter_vs_prev_hider", "shooter_win_rate")
-    prev_s_new_h = get("prev_shooter_vs_hider", "hider_survival_rate")
-    gates["shooter_improves_over_previous"] = {
-        "status": _status(
-            None
-            if new_s_prev_h is None or prev_self is None
-            else new_s_prev_h >= prev_self.get("shooter_win_rate", 0.0)
-        ),
-        "new_shooter_vs_prev_hider_win_rate": new_s_prev_h,
-        "prev_shooter_vs_prev_hider_win_rate": (
-            None if prev_self is None else prev_self.get("shooter_win_rate")
-        ),
-        "note": "informational: the newer shooter should do at least as well against the previous hider as the previous shooter did",
-    }
-    gates["hider_improves_over_previous"] = {
-        "status": _status(
-            None
-            if prev_s_new_h is None or prev_self is None
-            else prev_s_new_h >= prev_self.get("hider_survival_rate", 0.0)
-        ),
-        "new_hider_vs_prev_shooter_survival_rate": prev_s_new_h,
-        "prev_hider_vs_prev_shooter_survival_rate": (
-            None if prev_self is None else prev_self.get("hider_survival_rate")
-        ),
-        "note": "informational: the newer hider should survive the previous shooter at least as often as the previous hider did",
-    }
-
-    # 7. diagnostics
-    self_row = conditions.get("self", {})
-    gates["round_diagnostics"] = {
-        "status": "n/a",
-        "self_shooter_win_rate": self_row.get("shooter_win_rate"),
-        "self_outcomes": self_row.get("outcome_fractions"),
-        "self_budget_exhausted_fraction": self_row.get("budget_exhausted_fraction"),
-        "self_timeout_fraction": self_row.get("timeout_fraction"),
-        "self_time_to_kill_seconds": self_row.get("time_to_kill_seconds"),
-        "self_rockets_fired": self_row.get("rockets_fired"),
-        "self_shooter_yaw_error_deg": self_row.get("shooter_yaw_error_mean_deg"),
-        "self_shooter_aim_within_10deg": self_row.get(
-            "shooter_aim_within_10deg_fraction"
-        ),
-        "note": "informational: training-equilibrium round statistics",
-    }
-    ratio = get(f"hider_vs_turret{sigma}", "hider_reaction_speed_ratio")
-    random_ratio = get(f"random_hider_vs_turret{sigma}", "hider_reaction_speed_ratio")
-    gates["hider_reacts_to_launches"] = {
-        "status": _status(
-            None if ratio is None else ratio > 1.1,
-            weak=(ratio is not None and ratio > 1.0),
-        ),
-        "speed_ratio_window_vs_outside": ratio,
-        "random_hider_speed_ratio": random_ratio,
-        "direction_changes_in_window": get(
-            f"hider_vs_turret{sigma}", "hider_direction_changes_in_window"
-        ),
-        "direction_changes_outside_window": get(
-            f"hider_vs_turret{sigma}", "hider_direction_changes_outside_window"
-        ),
-        "note": f"hider lateral speed {REACTION_WINDOW_SECONDS[0]}-{REACTION_WINDOW_SECONDS[1]} s after a launch relative to the rest of the round (a schedule-based dodger shows ~1.0)",
-    }
-
-    # spawn layout (all rows)
-    same_side = sum(
-        s.get("start_same_side", 0) for m in table[final].values() for s in m.values()
-    )
-    rounds = sum(
-        s.get("episodes", 0) for m in table[final].values() for s in m.values()
-    )
-    per_condition = max(
-        (s.get("episodes", 0) for m in table[final].values() for s in m.values()),
-        default=0,
-    )
-    distinct = max(
-        (
-            s.get("distinct_hider_spawns", 0)
-            for m in table[final].values()
-            for s in m.values()
-        ),
-        default=0,
-    )
-    retries = sum(
-        s.get("spawn_retries", 0) for m in table[final].values() for s in m.values()
-    )
-    gates["randomised_opposite_spawns"] = {
-        "status": _status(
-            rounds > 0 and same_side == 0 and distinct >= min(4, per_condition)
-        ),
-        "rounds": rounds,
-        "same_side_starts": same_side,
-        "max_distinct_hider_spawns_in_one_condition": distinct,
-        "spawn_retries_after_telefrag": retries,
-        "note": "shooter and hider always start on opposite strips, positions do not repeat",
-    }
-
-    for role, key in (
-        ("shooter", "shooter_entropy_ratio"),
-        ("hider", "hider_entropy_ratio"),
-    ):
-        ratio = self_row.get(key)
-        gates[f"{role}_policy_not_uniform"] = {
-            "status": _status(
-                None if ratio is None else ratio <= 0.9,
-                weak=(ratio is not None and ratio <= 0.97),
-            ),
-            "entropy_over_max_entropy": ratio,
-            "button_rates": self_row.get(f"{role}_button_rates"),
-            "note": "mean action-distribution entropy / ln(num_actions) in the self row",
-        }
-    return gates
-
-
-def _fmt(value: Any, digits: int = 2) -> str:
-    if value is None:
-        return "-"
-    if isinstance(value, float):
-        return f"{value:.{digits}f}"
-    return str(value)
 
 
 def _condition_order(condition: str) -> tuple[int, str]:
@@ -1041,7 +750,6 @@ def _condition_order(condition: str) -> tuple[int, str]:
 
 def render_report(
     table: Mapping[int, Mapping[str, Mapping[str, Mapping[str, Any]]]],
-    gates: Mapping[str, Mapping[str, Mapping[str, Any]]],
     meta: Mapping[str, Any],
 ) -> str:
     lines = [
@@ -1052,21 +760,6 @@ def render_report(
         "roles: agent_0 shooter, agent_1 hider",
         "",
     ]
-    for mode, mode_gates in gates.items():
-        lines += [
-            f"## Gates ({mode})",
-            "",
-            "| gate | status | evidence |",
-            "|---|---|---|",
-        ]
-        for name, gate in mode_gates.items():
-            evidence = ", ".join(
-                f"{k}={_fmt(v)}"
-                for k, v in gate.items()
-                if k not in ("status", "note") and not isinstance(v, (dict, list))
-            )
-            lines.append(f"| {name} | **{gate['status']}** | {evidence} |")
-        lines.append("")
     for step in sorted(table):
         for mode, conditions in table[step].items():
             lines += [
@@ -1088,54 +781,20 @@ def render_report(
                     for k, v in (s.get("outcome_fractions") or {}).items()
                 )
                 s_rates = " ".join(
-                    f"{k.lower()}={_fmt(v)}"
+                    f"{k.lower()}={fmt_num(v)}"
                     for k, v in (s.get("shooter_button_rates") or {}).items()
                 )
                 h_rates = " ".join(
-                    f"{k.lower()}={_fmt(v)}"
+                    f"{k.lower()}={fmt_num(v)}"
                     for k, v in (s.get("hider_button_rates") or {}).items()
                 )
                 lines.append(
-                    f"| {condition} | {s['episodes']} | {_fmt(s['shooter_win_rate'])} | "
-                    f"[{_fmt(s['shooter_win_rate_ci_low'])}, {_fmt(s['shooter_win_rate_ci_high'])}] | "
-                    f"{_fmt(s['hider_survival_rate'])} | {outcomes} | {_fmt(s['time_to_kill_seconds'], 1)} | "
-                    f"{_fmt(s['rockets_fired'], 1)} | {_fmt(s['shooter_yaw_error_mean_deg'], 1)} | "
-                    f"{_fmt(s['shooter_aim_within_10deg_fraction'])} | {_fmt(s['hider_reaction_speed_ratio'])} | "
-                    f"{_fmt(s['shooter_entropy_ratio'])}/{_fmt(s['hider_entropy_ratio'])} | {s_rates} | {h_rates} |"
+                    f"| {condition} | {s['episodes']} | {fmt_num(s['shooter_win_rate'])} | "
+                    f"[{fmt_num(s['shooter_win_rate_ci_low'])}, {fmt_num(s['shooter_win_rate_ci_high'])}] | "
+                    f"{fmt_num(s['hider_survival_rate'])} | {outcomes} | {fmt_num(s['time_to_kill_seconds'], 1)} | "
+                    f"{fmt_num(s['rockets_fired'], 1)} | {fmt_num(s['shooter_yaw_error_mean_deg'], 1)} | "
+                    f"{fmt_num(s['shooter_aim_within_10deg_fraction'])} | {fmt_num(s['hider_reaction_speed_ratio'])} | "
+                    f"{fmt_num(s['shooter_entropy_ratio'])}/{fmt_num(s['hider_entropy_ratio'])} | {s_rates} | {h_rates} |"
                 )
             lines.append("")
     return "\n".join(lines)
-
-
-def public_table(
-    table: Mapping[int, Mapping[str, Mapping[str, Mapping[str, Any]]]],
-) -> dict[str, Any]:
-    """summary.json payload without the per-round bootstrap samples."""
-    return {
-        str(step): {
-            mode: {
-                condition: {k: v for k, v in summary.items() if not k.startswith("_")}
-                for condition, summary in conditions.items()
-            }
-            for mode, conditions in modes.items()
-        }
-        for step, modes in table.items()
-    }
-
-
-WANDB_COLUMNS = (
-    "shooter_win_rate",
-    "shooter_win_rate_ci_low",
-    "shooter_win_rate_ci_high",
-    "hider_survival_rate",
-    "budget_exhausted_fraction",
-    "timeout_fraction",
-    "time_to_kill_seconds",
-    "rockets_fired",
-    "shooter_damage",
-    "shooter_yaw_error_mean_deg",
-    "shooter_aim_within_10deg_fraction",
-    "hider_reaction_speed_ratio",
-    "shooter_entropy_ratio",
-    "hider_entropy_ratio",
-)

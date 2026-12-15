@@ -1,26 +1,35 @@
-"""Helpers for checkpoint evaluation (on fixed policy)"""
+"""Shared helpers for checkpoint evaluation across paper_repro."""
 
 from __future__ import annotations
 
 import json
-import math
 import os
 import random
 import re
 import tempfile
 import warnings
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
 from torchrl.envs import Compose, TransformedEnv
 
+from vizdoom.pettingzoo_wrapper.hide_and_seek_metrics import wilson_interval
 
-Z_95 = 1.959963984540054
+
+_CHECKPOINT_STEP_RE = re.compile(r"checkpoint_(\d+)")
+
+
+def checkpoint_step(path: str | Path) -> int:
+    """Return numeric step from ``checkpoint_<step>`` in path, or -1 if absent."""
+    match = _CHECKPOINT_STEP_RE.search(Path(path).as_posix())
+    return int(match.group(1)) if match else -1
 
 
 def resolve_checkpoint(path: str | Path) -> Path:
-    """Accept a checkpoint or pick the largest numbered checkpoint in a run"""
+    """Accept a checkpoint or pick the highest numbered checkpoint in a run."""
     path = Path(path).expanduser().resolve()
     if path.is_file() and path.suffix == ".pt":
         return path
@@ -35,13 +44,25 @@ def resolve_checkpoint(path: str | Path) -> Path:
     raise ValueError(f"No checkpoint found at {path}")
 
 
+def mean_or_none(values: Iterable[float | None]) -> float | None:
+    present = [float(v) for v in values if v is not None]
+    return float(np.mean(present)) if present else None
+
+
+def fmt_num(value: Any, digits: int = 2) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, float):
+        return f"{value:.{digits}f}"
+    return str(value)
+
+
 def close_env(env):
     if env is not None and not getattr(env, "is_closed", False):
         env.close()
 
 
 def close_reloaded_experiment(experiment):
-    # Attempt every cleanup even if one resource's close fails.
     for name in ("rollout_env", "test_env", "logger"):
         resource = getattr(experiment, name, None)
         if resource is None:
@@ -86,34 +107,6 @@ def seed_everything(seed):
     torch.manual_seed(seed)
 
 
-def open_video_writer(path, fps, stack):
-    """Stream readable H.264 observer video. Closed by `stack`."""
-    import imageio.v2 as imageio
-
-    writer = imageio.get_writer(
-        str(path),
-        fps=fps,
-        codec="libx264",
-        macro_block_size=2,
-        ffmpeg_params=["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"],
-    )
-    stack.callback(writer.close)
-    return writer
-
-
-def wilson_interval(successes, total, z=Z_95):
-    if total <= 0:
-        return None, None  # without observation
-    if not 0 <= successes <= total:
-        raise ValueError("successes must lie in [0, total]")
-    p = successes / total
-    denominator = 1 + z * z / total
-    centre = (p + z * z / (2 * total)) / denominator
-    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total))
-    half /= denominator
-    return max(0.0, centre - half), min(1.0, centre + half)
-
-
 def rate(successes, total):
     """JSON format with denominator and Wilson 95% interval."""
     low, high = wilson_interval(successes, total)
@@ -125,30 +118,8 @@ def rate(successes, total):
     }
 
 
-def stratified_bootstrap(strata, statistic, *, resamples=2000, seed=0, alpha=0.05):
-    """Percentile CI resampling units with replacement every stratum"""
-    # Map a stratum (e.g. an independent training seed) to a list of units
-    strata = {key: list(units) for key, units in strata.items() if units}
-    if not strata:
-        return None, None
-    rng = np.random.default_rng(seed)
-    values = []
-    for _ in range(resamples):
-        sample = {
-            key: [units[i] for i in rng.integers(0, len(units), len(units))]
-            for key, units in strata.items()
-        }
-        value = statistic(sample)
-        if value is not None:
-            values.append(value)
-    if not values:
-        return None, None
-    low, high = np.quantile(values, [alpha / 2, 1 - alpha / 2])
-    return float(low), float(high)
-
-
 def atomic_write_text(path, text):
-    """Replace `path` only once the whole text is on disk."""
+    """Replace ``path`` only once the whole text is on disk."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
