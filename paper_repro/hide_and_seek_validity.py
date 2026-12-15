@@ -15,13 +15,14 @@ import shutil
 import tempfile
 import time
 import traceback
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
-from .hide_and_seek_metrics import wilson_interval
+from vizdoom.pettingzoo_wrapper.hide_and_seek_metrics import wilson_interval
 
 
 SHOOTER, HIDER = "agent_0", "agent_1"
@@ -540,7 +541,8 @@ def build_jobs(
 
 def run_job(job: HSJob) -> tuple[HSJob, list[HSEpisodeStats], str | None]:
     """Executed in a duel_validity_eval worker process."""
-    from . import make
+    from vizdoom.pettingzoo_wrapper import make
+
     from .duel_validity_eval import (
         EVAL_BASE_PORT,
         EVAL_PORT_STRIDE,
@@ -732,9 +734,9 @@ def aggregate(
         grouped.setdefault((e.checkpoint_step, e.mode, e.condition), []).append(e)
     table: dict[int, dict[str, dict[str, dict[str, Any]]]] = {}
     for (step, mode, condition), items in grouped.items():
-        table.setdefault(step, {}).setdefault(mode, {})[
-            condition
-        ] = summarize_condition(items, seed=seed + step % 10_000)
+        table.setdefault(step, {}).setdefault(mode, {})[condition] = (
+            summarize_condition(items, seed=seed + step % 10_000)
+        )
     return table
 
 
