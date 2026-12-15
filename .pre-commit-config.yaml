@@ -31,7 +31,7 @@ repos:
                 .*\.svg
             )$
         args:
-          - --ignore-words-list=msdos,MSDOS,LTS,STLE,parms,bord,partialy,nd,siz,ore,CLER
+          - --ignore-words-list=msdos,MSDOS,LTS,STLE,parms,bord,partialy,nd,siz,ore,CLER,vertexes
   - repo: https://github.com/python/black
     rev: 25.11.0
     hooks:
