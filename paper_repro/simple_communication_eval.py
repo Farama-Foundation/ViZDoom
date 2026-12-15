@@ -34,7 +34,6 @@ import hashlib
 import json
 import math
 import sys
-import warnings
 from collections import Counter, defaultdict
 from contextlib import ExitStack, redirect_stdout
 from dataclasses import dataclass
@@ -48,23 +47,18 @@ from vizdoom.pettingzoo_wrapper.communication import (
     FEATURE_ROLE_OPERATOR,
     MOTOR_BUTTONS,
 )
-from vizdoom.pettingzoo_wrapper.communication_diagnostics import (
-    CommunicationTrace,
-    render_communication_frame,
-)
 
 from .eval_utils import (
     append_jsonl,
     atomic_write_json,
     atomic_write_text,
     close_reloaded_experiment,
+    fmt_num,
     make_env,
-    open_video_writer,
     rate,
     read_jsonl,
     resolve_checkpoint,
     seed_everything,
-    stratified_bootstrap,
 )
 
 
@@ -84,8 +78,6 @@ MODES = ("deterministic", "stochastic")
 SELFPLAY_CONDITIONS = ("natural", "blocked", "silence", "swap", "random")
 CONTROL_CONDITIONS = ("random_mover",)
 CAUSAL_CONDITIONS = ("silence", "swap", "random")
-DELIVERY = {"natural": "natural", "silence": "silence", "swap": "swap"}
-DELIVERY["random"] = "random"
 VALID_OUTCOMES = (1, 2, 4)
 # Runtime variants reuse the in-distribution fixtures with task overrides.
 RUNTIME_VARIANTS = {
@@ -449,13 +441,6 @@ def stable_seed(base, *parts):
     return int.from_bytes(digest[:4], "little") & 0x7FFFFFFF
 
 
-def shard_units(units, shard):
-    if shard is None:
-        return units
-    index, count = shard
-    return [unit for position, unit in enumerate(units) if position % count == index]
-
-
 # -------------------------------------------------------------------- metrics
 
 
@@ -687,118 +672,34 @@ def choose_mapping(speaker_counts, listener_convention_counts):
     return chosen, scores
 
 
-def causal_deltas(rows_by_run, conditions=CAUSAL_CONDITIONS + ("blocked",), **kw):
-    """Natural-minus-intervention success/accuracy with run-stratified CIs."""
-    result = {}
-    for condition in conditions:
-        entry = {}
-        for metric, function in (
-            ("success", success_rate),
-            ("first_choice_accuracy", first_choice_accuracy),
-        ):
-            strata = {}
-            point = []
-            for run, by_condition in rows_by_run.items():
-                natural = by_condition.get("natural", [])
-                other = by_condition.get(condition, [])
-                a, b = function(natural), function(other)
-                if a is None or b is None:
-                    continue
-                point.append(a - b)
-                strata[(run, "natural")] = natural
-                strata[(run, condition)] = other
-
-            def statistic(sample, runs=tuple(r for r, _ in strata)):
-                deltas = []
-                for run in dict.fromkeys(runs):
-                    a = function(sample[(run, "natural")])
-                    b = function(sample[(run, condition)])
-                    if a is not None and b is not None:
-                        deltas.append(a - b)
-                return sum(deltas) / len(deltas) if deltas else None
-
-            entry[metric] = {
-                "delta": sum(point) / len(point) if point else None,
-                "runs": len(point),
-                "bootstrap95": list(stratified_bootstrap(strata, statistic, **kw)),
-            }
-        entry["interpretation"] = (
-            "observation-distribution shift (channel unavailable), not a "
-            "semantics test"
-            if condition == "blocked"
-            else "semantics-changing delivery intervention; channel, traffic and "
-            "cooldown unchanged"
-        )
-        result[condition] = entry
-    return result
-
-
-def crossplay_matrix(cell_rates, names, *, resamples=2000, seed=0):
-    """Diagonal/off-diagonal means, marginals, worst partner, run bootstrap."""
+def crossplay_matrix(cell_rates, names):
+    """Diagonal/off-diagonal means and speaker/mover marginals."""
     matrix = {s: {m: cell_rates.get((s, m)) for m in names} for s in names}
-
-    def means(indices):
-        diagonal, off = [], []
-        for i in indices:
-            for j in indices:
-                value = cell_rates.get((names[i], names[j]))
-                if value is None:
-                    continue
+    diagonal, off = [], []
+    for i, s in enumerate(names):
+        for j, m in enumerate(names):
+            value = cell_rates.get((s, m))
+            if value is not None:
                 (diagonal if i == j else off).append(value)
-        return (
-            sum(diagonal) / len(diagonal) if diagonal else None,
-            sum(off) / len(off) if off else None,
-        )
-
-    diagonal, off_diagonal = means(range(len(names)))
+    diagonal_mean = sum(diagonal) / len(diagonal) if diagonal else None
+    off_diagonal_mean = sum(off) / len(off) if off else None
     speaker_marginal = {
         s: _mean(matrix[s][m] for m in names if m != s)["mean"] for s in names
     }
     mover_marginal = {
         m: _mean(matrix[s][m] for s in names if s != m)["mean"] for m in names
     }
-    worst = {
-        s: min(
-            ((matrix[s][m], m) for m in names if m != s and matrix[s][m] is not None),
-            default=(None, None),
-        )
-        for s in names
-    }
-    boot = {"diagonal": [], "off_diagonal": [], "gap": []}
-    if len(names) > 1:
-        import numpy as np
-
-        rng = np.random.default_rng(seed)
-        for _ in range(resamples):
-            sample = rng.integers(0, len(names), len(names))
-            d, o = means(sample)
-            if d is not None and o is not None:
-                boot["diagonal"].append(d)
-                boot["off_diagonal"].append(o)
-                boot["gap"].append(d - o)
-    intervals = {}
-    for key, values in boot.items():
-        if values:
-            import numpy as np
-
-            intervals[key] = [float(v) for v in np.quantile(values, [0.025, 0.975])]
-        else:
-            intervals[key] = [None, None]
     return {
         "matrix": matrix,
-        "diagonal_mean": diagonal,
-        "off_diagonal_mean": off_diagonal,
+        "diagonal_mean": diagonal_mean,
+        "off_diagonal_mean": off_diagonal_mean,
         "gap": (
             None
-            if diagonal is None or off_diagonal is None
-            else diagonal - off_diagonal
+            if diagonal_mean is None or off_diagonal_mean is None
+            else diagonal_mean - off_diagonal_mean
         ),
-        "run_bootstrap95": intervals,
         "speaker_marginal": speaker_marginal,
         "mover_marginal": mover_marginal,
-        "worst_partner": {
-            s: {"success": w[0], "mover": w[1]} for s, w in worst.items()
-        },
     }
 
 
@@ -812,15 +713,11 @@ def _info(td, group, name):
     return [float(v) for v in value.detach().cpu().reshape(-1).tolist()]
 
 
-def run_episode(env, policy, groups, max_steps, video=None, trace=None, device="cpu"):
+def run_episode(env, policy, groups, max_steps, device="cpu"):
     """One episode; returns observer-only facts about the first choice."""
     group = next(iter(groups))
     policy_device = torch.device(device)
     td = env.reset()
-    if video is not None:
-        video.append_data(render_communication_frame(env.render(), td, groups))
-    if trace is not None:
-        trace.reset(td)
     informer, _ = role_rows(td, group)
     informer = informer.reshape(-1).tolist()
     informer_index = informer.index(True) if any(informer) else 0
@@ -837,10 +734,6 @@ def run_episode(env, policy, groups, max_steps, video=None, trace=None, device="
         td.update(action_out)
         transition = env.step(td)
         next_td = transition["next"]
-        if trace is not None:
-            trace.step(td, next_td, steps)
-        if video is not None:
-            video.append_data(render_communication_frame(env.render(), next_td, groups))
         reward = next_td[group, "reward"].detach().cpu().reshape(-1)
         total_return += float(reward.mean())
         made = _info(next_td, group, "communication_first_choice_made")
@@ -896,23 +789,16 @@ def run_episode(env, policy, groups, max_steps, video=None, trace=None, device="
         "messages_sent": team("communication_messages_sent", sum, None),
         "messages_delivered": team("communication_messages_delivered", sum, None),
     }
-    if trace is not None:
-        trace.finish(steps, outcome, not done)
-        result["trace"] = trace.events
     return result
 
 
 class Evaluator:
     """Runs work units; experiments are reloaded lazily and cached."""
 
-    def __init__(
-        self, runs, output_dir, *, seed, video_dir=None, trace=False, device="cpu"
-    ):
+    def __init__(self, runs, output_dir, *, seed, device="cpu"):
         self.specs = {run.name: run for run in runs}
         self.output_dir = Path(output_dir)
         self.seed = seed
-        self.video_dir = Path(video_dir) if video_dir else None
-        self.trace = trace
         self.device = str(device)
         self._experiments = {}
         self._configs = {}
@@ -979,15 +865,13 @@ class Evaluator:
         condition = unit["condition"]
         if condition == "blocked":
             config["communication"] = False
-        elif condition in DELIVERY:
-            config["delivery"] = DELIVERY[condition]
+        elif condition in ("natural", "silence", "swap", "random"):
+            config["delivery"] = condition
         elif condition == "calibrated":
             config["delivery"] = "swap" if mapping == "swap" else "natural"
         # Variant overrides last: protocol variants run under the natural
         # condition and must keep their own delivery transform.
         config.update(variants[unit["variant"]]["overrides"])
-        if self.video_dir is not None:
-            config["render_mode"] = "rgb_array"
         timeout = config.get("timeout")
         config["timeout"] = 700 if timeout is None else int(timeout)
         return config
@@ -1014,11 +898,6 @@ class Evaluator:
             if unit["mode"] == "deterministic"
             else ExplorationType.RANDOM
         )
-        audited = (
-            self.video_dir is not None
-            and unit["suite"] == "selfplay"
-            and unit["cell"].endswith("_s1_l1")
-        )
         try:
             speaker.task.config = config
             env_seed = stable_seed(self.seed, unit_key(unit), "env")
@@ -1030,37 +909,14 @@ class Evaluator:
                 for index in pending:
                     key = episode_key(unit, index)
                     seed_everything(stable_seed(self.seed, key))
-                    row = None
-                    with ExitStack() as video_stack:
-                        video = None
-                        video_dir = self.video_dir
-                        if audited and index == 0 and video_dir is not None:
-                            video_dir.mkdir(parents=True, exist_ok=True)
-                            video_path = video_dir / (
-                                unit_key(unit).replace("|", "__") + ".mp4"
-                            )
-                            video = open_video_writer(
-                                video_path, 35 / skip_frames, video_stack
-                            )
-                        trace = (
-                            CommunicationTrace(
-                                speaker.group_map, config.get("chat_tokens")
-                            )
-                            if self.trace and audited and index == 0
-                            else None
-                        )
-                        facts = run_episode(
-                            env,
-                            policy,
-                            speaker.group_map,
-                            max_steps,
-                            video=video,
-                            trace=trace,
-                            device=self.device,
-                        )
-                        row = self._row(unit, cell, index, mapping, facts)
-                    if row is None:
-                        raise RuntimeError(f"episode {key} produced no result")
+                    facts = run_episode(
+                        env,
+                        policy,
+                        speaker.group_map,
+                        max_steps,
+                        device=self.device,
+                    )
+                    row = self._row(unit, cell, index, mapping, facts)
                     append_jsonl(path, row)
                     done_keys.add(key)
         finally:
@@ -1123,9 +979,7 @@ def calibration_mappings(rows, names, mode):
     return result
 
 
-def build_summary(
-    rows, runs, controls, modes, *, resamples=2000, seed=0, scenario=SCENARIO
-):
+def build_summary(rows, runs, controls, modes, *, scenario=SCENARIO):
     names = [run.name for run in runs]
     summary = {
         "schema_version": 1,
@@ -1137,12 +991,7 @@ def build_summary(
                 "success and are reported separately."
             ),
         },
-        "pairing": (
-            "Conditions are independent samples on identical balanced cells; "
-            "equal seeds do not give paired episodes."
-        ),
         "selfplay": {},
-        "causal": {},
         "generalization": {},
         "crossplay": {},
         "calibration": {},
@@ -1157,11 +1006,6 @@ def build_summary(
             run: {c: summarize(r) for c, r in sorted(conditions.items())}
             for run, conditions in sorted(by_run.items())
         }
-        cohort = {name: by_run[name] for name in names if name in by_run}
-        if cohort:
-            summary["causal"][mode] = causal_deltas(
-                cohort, resamples=resamples, seed=seed
-            )
         natural = {
             name: success_rate(by_run[name].get("natural", [])) for name in names
         }
@@ -1204,7 +1048,7 @@ def build_summary(
                             rates[speaker, mover] = success_rate(pair_rows)
                             cells[f"{speaker}->{mover}"] = summarize(pair_rows)["task"]
                 summary["crossplay"][mode][alignment] = {
-                    **crossplay_matrix(rates, names, resamples=resamples, seed=seed),
+                    **crossplay_matrix(rates, names),
                     "pairs": cells,
                 }
     return summary
@@ -1216,10 +1060,6 @@ def _delta(reference, value):
 
 def _ratio(value, reference):
     return None if value is None or not reference else value / reference
-
-
-def _fmt(value, digits=3):
-    return "-" if value is None else f"{value:.{digits}f}"
 
 
 def _fmt_rate(entry):
@@ -1236,10 +1076,6 @@ def render_report(summary, config):
         f"Runs: {', '.join(config['runs'])}. Chance reference: success "
         f"{CHANCE} on balanced secret x layout cells.",
         "",
-        "Blocking the channel is an observation-distribution shift; the "
-        "silence/swap/random delivery interventions keep channel availability, "
-        "traffic and cooldown and are the causal listening tests.",
-        "",
     ]
     for mode, runs in summary["selfplay"].items():
         lines += [
@@ -1255,33 +1091,15 @@ def render_report(summary, config):
                 task = entry["task"]
                 lines.append(
                     f"| {run} | {condition} | {_fmt_rate(task['success'])} | "
-                    f"{_fmt(task['wrong_choice']['rate'])} | "
-                    f"{_fmt(task['timeout']['rate'])} | "
+                    f"{fmt_num(task['wrong_choice']['rate'], 3)} | "
+                    f"{fmt_num(task['timeout']['rate'], 3)} | "
                     f"{_fmt_rate(task['first_choice_accuracy'])} | "
-                    f"{_fmt(entry['signalling']['mi_secret_message_bits'])} | "
-                    f"{_fmt(entry['listening']['mi_message_choice_bits'])} | "
-                    f"{_fmt(entry['signalling']['mi_slot_message_bits'])} | "
-                    f"{_fmt(entry['listening']['mi_message_choice_slot_bits'])} |"
+                    f"{fmt_num(entry['signalling']['mi_secret_message_bits'], 3)} | "
+                    f"{fmt_num(entry['listening']['mi_message_choice_bits'], 3)} | "
+                    f"{fmt_num(entry['signalling']['mi_slot_message_bits'], 3)} | "
+                    f"{fmt_num(entry['listening']['mi_message_choice_slot_bits'], 3)} |"
                 )
         lines.append("")
-        causal = summary["causal"].get(mode)
-        if causal:
-            lines += [
-                f"### Natural minus intervention ({mode}, run-stratified bootstrap)",
-                "",
-                "| condition | success delta [95%] | accuracy delta [95%] | runs |",
-                "|---|---|---|---|",
-            ]
-            for condition, entry in causal.items():
-                s, a = entry["success"], entry["first_choice_accuracy"]
-                lines.append(
-                    f"| {condition} | {_fmt(s['delta'])} "
-                    f"[{_fmt(s['bootstrap95'][0])}, {_fmt(s['bootstrap95'][1])}] | "
-                    f"{_fmt(a['delta'])} "
-                    f"[{_fmt(a['bootstrap95'][0])}, {_fmt(a['bootstrap95'][1])}] | "
-                    f"{s['runs']} |"
-                )
-            lines.append("")
     for mode, runs in summary["generalization"].items():
         if not runs:
             continue
@@ -1296,7 +1114,7 @@ def render_report(summary, config):
                 lines.append(
                     f"| {run} | {variant} | {entry['family']} | "
                     f"{_fmt_rate(entry['summary']['task']['success'])} | "
-                    f"{_fmt(entry['delta'])} | {_fmt(entry['retained_ratio'])} |"
+                    f"{fmt_num(entry['delta'], 3)} | {fmt_num(entry['retained_ratio'], 3)} |"
                 )
         lines.append("")
     for mode, alignments in summary["crossplay"].items():
@@ -1305,24 +1123,20 @@ def render_report(summary, config):
             lines += [
                 f"## Cross-play {alignment} ({mode}): speaker rows x mover columns",
                 "",
-                "| speaker \\ mover | " + " | ".join(names) + " |",
+                r"| speaker \ mover | " + " | ".join(names) + " |",
                 "|---|" + "---|" * len(names),
             ]
             for speaker in names:
                 lines.append(
                     f"| {speaker} | "
-                    + " | ".join(_fmt(entry["matrix"][speaker][m]) for m in names)
+                    + " | ".join(fmt_num(entry["matrix"][speaker][m], 3) for m in names)
                     + " |"
                 )
-            boot = entry["run_bootstrap95"]
             lines += [
                 "",
-                f"Diagonal {_fmt(entry['diagonal_mean'])} "
-                f"[{_fmt(boot['diagonal'][0])}, {_fmt(boot['diagonal'][1])}], "
-                f"off-diagonal {_fmt(entry['off_diagonal_mean'])} "
-                f"[{_fmt(boot['off_diagonal'][0])}, {_fmt(boot['off_diagonal'][1])}], "
-                f"gap {_fmt(entry['gap'])} "
-                f"[{_fmt(boot['gap'][0])}, {_fmt(boot['gap'][1])}].",
+                f"Diagonal {fmt_num(entry['diagonal_mean'], 3)}, "
+                f"off-diagonal {fmt_num(entry['off_diagonal_mean'], 3)}, "
+                f"gap {fmt_num(entry['gap'], 3)}.",
                 "",
             ]
         if mode in summary["calibration"]:
@@ -1335,56 +1149,6 @@ def render_report(summary, config):
                 "",
             ]
     return "\n".join(lines) + "\n"
-
-
-def publish_wandb(summary, config, project, entity=None):
-    """Optional presentation; local artifacts stay authoritative."""
-    try:
-        import wandb
-
-        run = wandb.init(
-            project=project,
-            entity=entity,
-            job_type="evaluation",
-            name=f"simple_communication_eval_{Path(config['output_dir']).name}",
-            config={
-                "source_run_ids": config["source_run_ids"],
-                "checkpoints": config["checkpoints"],
-                "modes": config["modes"],
-            },
-        )
-        rows = []
-        for mode, runs in summary["selfplay"].items():
-            for name, conditions in runs.items():
-                for condition, entry in conditions.items():
-                    rows.append(
-                        [mode, name, condition, entry["task"]["success"]["rate"]]
-                    )
-        run.log(
-            {
-                "selfplay": wandb.Table(
-                    columns=["mode", "run", "condition", "success"], data=rows
-                )
-            }
-        )
-        for mode, alignments in summary["crossplay"].items():
-            for alignment, entry in alignments.items():
-                names = list(entry["matrix"])
-                run.log(
-                    {
-                        f"crossplay/{mode}/{alignment}": wandb.Table(
-                            columns=["speaker", *names],
-                            data=[
-                                [s, *[entry["matrix"][s][m] for m in names]]
-                                for s in names
-                            ],
-                        )
-                    }
-                )
-        run.summary["summary_json"] = json.dumps(summary)
-        run.finish()
-    except Exception as exc:  # W&B must never lose local results
-        warnings.warn(f"W&B publishing failed: {exc}", stacklevel=2)
 
 
 # ------------------------------------------------------------------------ CLI
@@ -1404,16 +1168,7 @@ def load_rows(output_dir):
     return rows
 
 
-def parse_shard(text):
-    if text is None:
-        return None
-    index, count = (int(v) for v in text.split("/"))
-    if not 0 <= index < count:
-        raise argparse.ArgumentTypeError("--shard must be i/n with 0 <= i < n")
-    return index, count
-
-
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -1427,7 +1182,7 @@ def main(argv=None):
     )
     parser.add_argument("--episodes", type=int, default=200)
     parser.add_argument("--calibration-episodes", type=int, default=100)
-    parser.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=["deterministic"])
     parser.add_argument(
         "--conditions",
         nargs="+",
@@ -1437,15 +1192,9 @@ def main(argv=None):
     parser.add_argument("--variants", nargs="+", help="generalization variants")
     parser.add_argument("--seed", type=int, default=1042)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--shard", type=parse_shard, help="i/n: run every n-th block")
     parser.add_argument(
         "--summarize-only", action="store_true", help="rebuild reports from logs"
     )
-    parser.add_argument("--bootstrap-resamples", type=int, default=2000)
-    parser.add_argument("--video-dir", type=Path, help="audit videos (cell s1_l1)")
-    parser.add_argument("--trace", action="store_true")
-    parser.add_argument("--wandb-project")
-    parser.add_argument("--wandb-entity")
     parser.add_argument(
         "--device",
         default="auto",
@@ -1455,7 +1204,7 @@ def main(argv=None):
         "--scenario",
         choices=sorted(SUPPORTED_SCENARIOS),
         default=None,
-        help="override fixture directory selection for simple_communication vs simple_no_communication",
+        help="override scenario detection for simple_communication vs simple_no_communication",
     )
     parser.add_argument(
         "--fixtures-dir",
@@ -1463,6 +1212,11 @@ def main(argv=None):
         default=None,
         help="directory containing variants.json and held-out .cfg/.wad fixtures",
     )
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     if args.device == "auto":
         args.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -1482,72 +1236,78 @@ def main(argv=None):
             parser.error("cross-play needs at least two independently trained runs")
         print("only one run: skipping cross-play in the full suite", file=sys.stderr)
         suites = tuple(suite for suite in suites if suite != "crossplay")
-    detected_scenario = args.scenario or SCENARIO
-    if args.scenario is None:
-        first_exp = Path(runs[0].experiment)
-        if "no_communication" in first_exp.name or "mobile" in first_exp.name:
-            detected_scenario = "simple_no_communication"
-    fixture_dir = SCENARIO_FIXTURE_DIRS[detected_scenario]
-    if args.fixtures_dir is not None:
-        variants = load_fixtures(
-            args.fixtures_dir.parent, fixture_dir=args.fixtures_dir.name
-        )
-    else:
-        variants = load_fixtures(vzd.scenarios_path, fixture_dir=fixture_dir)
-    if args.variants:
-        unknown = set(args.variants) - set(variants)
-        if unknown:
-            parser.error(f"unknown variants: {sorted(unknown)}")
-    units = build_work_units(
-        suites=suites,
-        runs=runs,
-        controls=controls,
-        variants=variants,
-        modes=args.modes,
-        conditions=args.conditions,
-        episodes=args.episodes,
-        calibration_episodes=args.calibration_episodes,
-        generalization_variants=args.variants,
-    )
-    units = shard_units(units, args.shard)
+
     output_dir = args.output_dir.expanduser().resolve()
-    log_name = (
-        "episodes.jsonl"
-        if args.shard is None
-        else f"episodes.shard{args.shard[0]}of{args.shard[1]}.jsonl"
-    )
-    log_path = output_dir / log_name
+    log_path = output_dir / "episodes.jsonl"
     evaluator = Evaluator(
-        runs + controls,
-        output_dir,
-        seed=args.seed,
-        video_dir=args.video_dir,
-        trace=args.trace,
-        device=args.device,
+        runs + controls, output_dir, seed=args.seed, device=args.device
     )
     pending_calibrated = 0
     try:
+        if args.scenario is not None:
+            detected_scenario = args.scenario
+        elif not args.summarize_only:
+            detected_scenario = _canonical_scenario(
+                evaluator.experiment(runs[0].name).task.config.get("scenario", SCENARIO)
+            )
+        else:
+            first_name = Path(runs[0].experiment).name
+            detected_scenario = (
+                "simple_no_communication"
+                if "no_communication" in first_name or "mobile" in first_name
+                else SCENARIO
+            )
+
+        fixture_dir = SCENARIO_FIXTURE_DIRS[detected_scenario]
+        if args.fixtures_dir is not None:
+            variants = load_fixtures(
+                args.fixtures_dir.parent, fixture_dir=args.fixtures_dir.name
+            )
+        else:
+            variants = load_fixtures(vzd.scenarios_path, fixture_dir=fixture_dir)
+        if args.variants:
+            unknown = set(args.variants) - set(variants)
+            if unknown:
+                parser.error(f"unknown variants: {sorted(unknown)}")
+        units = build_work_units(
+            suites=suites,
+            runs=runs,
+            controls=controls,
+            variants=variants,
+            modes=args.modes,
+            conditions=args.conditions,
+            episodes=args.episodes,
+            calibration_episodes=args.calibration_episodes,
+            generalization_variants=args.variants,
+        )
+
         if not args.summarize_only:
             done = {row["key"] for row in load_rows(output_dir)}
             threads = torch.get_num_threads()
             torch.set_num_threads(1)
+            cached_mappings = {}
             try:
                 with redirect_stdout(sys.stderr):
                     for unit in units:
                         mapping = None
                         if unit["condition"] == "calibrated":
-                            mappings = calibration_mappings(
-                                load_rows(output_dir),
-                                [run.name for run in runs],
-                                unit["mode"],
-                            )
-                            mapping = mappings[unit["speaker"], unit["mover"]][0]
+                            mode = unit["mode"]
+                            if mode not in cached_mappings:
+                                cached_mappings[mode] = calibration_mappings(
+                                    load_rows(output_dir),
+                                    [run.name for run in runs],
+                                    mode,
+                                )
+                            mapping = cached_mappings[mode][
+                                unit["speaker"], unit["mover"]
+                            ][0]
                             if mapping is None:
                                 pending_calibrated += 1
                                 continue
                         evaluator.run_unit(unit, variants, log_path, done, mapping)
             finally:
                 torch.set_num_threads(threads)
+
         rows = load_rows(output_dir)
         config = {
             "schema_version": 1,
@@ -1566,7 +1326,6 @@ def main(argv=None):
             "episodes_per_condition": args.episodes,
             "calibration_episodes": args.calibration_episodes,
             "seed": args.seed,
-            "shard": args.shard,
             "variants": {
                 name: {"family": v["family"], "overrides": v["overrides"]}
                 for name, v in variants.items()
@@ -1579,25 +1338,23 @@ def main(argv=None):
             runs,
             controls,
             args.modes,
-            resamples=args.bootstrap_resamples,
-            seed=args.seed,
             scenario=detected_scenario,
         )
         summary["episodes_logged"] = len(rows)
         summary["pending_calibrated_blocks"] = pending_calibrated
         atomic_write_json(output_dir / "summary.json", summary)
         atomic_write_text(output_dir / "report.md", render_report(summary, config))
-        if args.wandb_project:
-            publish_wandb(summary, config, args.wandb_project, args.wandb_entity)
     finally:
         evaluator.close()
+
     if pending_calibrated:
         print(
-            f"{pending_calibrated} calibrated cross-play blocks wait for "
-            "calibration episodes from other shards; rerun to complete them.",
+            f"{pending_calibrated} calibrated cross-play blocks missing calibration episodes.",
             file=sys.stderr,
         )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
