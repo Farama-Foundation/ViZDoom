@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--hunter-checkpoint", nargs="+", required=True)
     parser.add_argument("--prey-checkpoint", required=True)
-    parser.add_argument("--episodes", type=int, default=100)
+    parser.add_argument("--episodes", type=int, default=200)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--seed", type=int, default=10000)
     parser.add_argument("--base-port", type=int, default=30000)
@@ -24,13 +24,13 @@ def main():
         "--modes",
         nargs="+",
         choices=("deterministic", "sampled"),
-        default=["deterministic", "sampled"],
+        default=["deterministic"],
     )
     parser.add_argument(
         "--ablations",
         nargs="+",
         choices=("intact", "muted", "shuffled", "blind", "blind_muted"),
-        default=["intact", "muted", "shuffled"],
+        default=["intact", "muted", "shuffled", "blind", "blind_muted"],
     )
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
