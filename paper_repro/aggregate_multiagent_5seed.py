@@ -13,14 +13,15 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import sys
 from pathlib import Path
 
 import numpy as np
 
 
-_CHECKPOINT_STEP_RE = re.compile(r"checkpoint_(\d+)")
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from paper_repro.eval_utils import checkpoint_step  # noqa: E402
 
 
 def mean_sem(values: list[float]) -> dict[str, object]:
@@ -31,11 +32,6 @@ def mean_sem(values: list[float]) -> dict[str, object]:
     mean = float(arr.mean())
     sem = float(arr.std(ddof=1) / math.sqrt(n)) if n > 1 else 0.0
     return {"mean": mean, "sem": sem, "n": n, "per_seed": [float(v) for v in arr]}
-
-
-def _checkpoint_step(path: Path) -> int:
-    match = _CHECKPOINT_STEP_RE.search(path.as_posix())
-    return int(match.group(1)) if match else -1
 
 
 def _parse_duel_md(path: Path) -> dict[str, dict[str, float]]:
@@ -220,7 +216,7 @@ def aggregate_hns(seed_paths: list[Path]) -> dict[str, dict[str, dict[str, objec
 def _load_tag_episodes(eval_dir: Path, ablation: str) -> tuple[list[float], int]:
     candidates = sorted(
         eval_dir.glob(f"*_deterministic_{ablation}/episodes.jsonl"),
-        key=lambda p: (_checkpoint_step(p), p.as_posix()),
+        key=lambda p: (checkpoint_step(p), p.as_posix()),
     )
     if not candidates:
         candidate = eval_dir / f"{ablation}.jsonl"
@@ -268,6 +264,9 @@ def aggregate_tag_audio(seed_dirs: list[Path]) -> dict[str, object]:
         "muted_minus_intact": mean_sem(
             [m - i for m, i in zip(seed_means["muted"], seed_means["intact"])]
         ),
+        "shuffled_minus_intact": mean_sem(
+            [s - i for s, i in zip(seed_means["shuffled"], seed_means["intact"])]
+        ),
         "shuffled_minus_muted": mean_sem(
             [s - m for s, m in zip(seed_means["shuffled"], seed_means["muted"])]
         ),
@@ -312,6 +311,10 @@ def aggregate_comm(
             gen[run] = variants
         cp = data.get("crossplay", {}).get(mode, {})
         if cp:
+            if crossplay:
+                raise ValueError(
+                    f"Multiple crossplay summaries provided (duplicate in {summary_path})"
+                )
             crossplay = cp
     run_names = sorted(selfplay)
     if not run_names:
@@ -403,15 +406,9 @@ def main() -> int:
         summary["comm_chat"] = aggregate_comm(
             [resolve(p) for p in manifest["comm_chat_summaries"]]
         )
-    elif "comm_chat_summary" in manifest:
-        summary["comm_chat"] = aggregate_comm([resolve(manifest["comm_chat_summary"])])
     if "comm_nochat_summaries" in manifest:
         summary["comm_nochat"] = aggregate_comm(
             [resolve(p) for p in manifest["comm_nochat_summaries"]]
-        )
-    elif "comm_nochat_summary" in manifest:
-        summary["comm_nochat"] = aggregate_comm(
-            [resolve(manifest["comm_nochat_summary"])]
         )
 
     out_path = results_dir / "multiagent_5seed_summary.json"

@@ -114,7 +114,7 @@ def plot_band(ax, x, mean, sem, color, label, ls="-"):
     ax.plot(x, mean, color=color, lw=2.0, label=label, ls=ls)
 
 
-def finish(fig, axes, ncol, out: Path):
+def finish(fig, axes, ncol, out: Path, legend_x: float = 0.5):
     handles, labels = [], []
     for ax in axes:
         for h, label in zip(*ax.get_legend_handles_labels()):
@@ -127,7 +127,7 @@ def finish(fig, axes, ncol, out: Path):
         loc="lower center",
         ncol=ncol,
         frameon=False,
-        bbox_to_anchor=(0.5, -0.02),
+        bbox_to_anchor=(legend_x, -0.02),
     )
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -249,25 +249,7 @@ def duel(curves, out: Path, cohorts: dict, summary5: dict):
     d.set(
         title="Hide and Seek: final policy", ylabel="Fraction of rounds", ylim=(0, 1.04)
     )
-    handles, labels = [], []
-    for ax in (c, d):
-        for h, label in zip(*ax.get_legend_handles_labels()):
-            if label not in labels:
-                handles.append(h)
-                labels.append(label)
-    fig.legend(
-        handles,
-        labels,
-        loc="lower center",
-        ncol=5,
-        frameon=False,
-        bbox_to_anchor=(0.75, -0.02),
-    )
-    fig.tight_layout(rect=(0, 0.1, 1, 1))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out, bbox_inches="tight")
-    plt.close(fig)
-    print(f"wrote {out}")
+    finish(fig, (c, d), 5, out, legend_x=0.75)
 
 
 def tag(curves, out: Path, cohorts: dict, summary5: dict):
