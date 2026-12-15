@@ -1,0 +1,394 @@
+"""Learning-curve and evaluation figures for the multi-agent section.
+
+Usage: python paper_repro/plot_multiagent_results.py RESULTS_DIR FIGURES_DIR
+
+RESULTS_DIR must contain:
+  - ``training_metrics.csv`` (exported via ``paper_repro/export_wandb_offline_metrics.py``)
+  - ``multiagent_5seed_summary.json`` (produced by ``paper_repro/aggregate_multiagent_5seed.py``)
+
+Plots mean ± 1 SEM across the 5 seeds and writes
+``FIGURES_DIR/{duel/results_row.pdf,tag/results.pdf,communication/results.pdf}``.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+BLUE, ORANGE, GREEN, PURPLE, GREY = "#2a77d6", "#ec6a3a", "#1aa97a", "#5b4bb7", "0.45"
+plt.rcParams.update(
+    {
+        "font.size": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "axes.grid.axis": "y",
+        "grid.color": "0.85",
+        "axes.edgecolor": "0.6",
+        "xtick.color": "0.3",
+        "ytick.color": "0.3",
+    }
+)
+
+
+def load_curves(path: Path) -> dict[tuple[str, str], np.ndarray]:
+    curves: dict[tuple[str, str], list[tuple[float, float]]] = defaultdict(list)
+    with path.open() as handle:
+        for row in csv.DictReader(handle):
+            curves[(row["run"], row["metric"])].append(
+                (float(row["step"]), float(row["value"]))
+            )
+    return {k: np.array(sorted(v)).T for k, v in curves.items()}
+
+
+def _lookup_curve(curves, run_id, metrics, max_step=None):
+    if isinstance(metrics, str):
+        metrics = (metrics,)
+    for metric in metrics:
+        if (run_id, metric) in curves:
+            steps, values = curves[(run_id, metric)]
+            keep = steps <= max_step if max_step else np.ones_like(steps, bool)
+            return steps[keep] / 1e6, values[keep]
+    derived = {
+        "eval/hide_and_seek/shooter_success_rate": (
+            "eval/hide_and_seek/capture_rate",
+            "eval/hide_and_seek/hider_suicide_rate",
+        ),
+        "eval/hide_and_seek/hider_success_rate": (
+            "eval/hide_and_seek/hider_win_rate",
+            "eval/hide_and_seek/escape_rate",
+        ),
+    }
+    for metric in metrics:
+        if metric in derived:
+            parts = derived[metric]
+            if all((run_id, p) in curves for p in parts):
+                x0, v0 = _lookup_curve(curves, run_id, parts[0], max_step=max_step)
+                x1, v1 = _lookup_curve(curves, run_id, parts[1], max_step=max_step)
+                return x0, v0 + np.interp(x0, x1, v1)
+    raise KeyError(f"Missing {metrics} for run {run_id}")
+
+
+def smooth(values, k=3):
+    if k <= 1 or len(values) < 2:
+        return values
+    pad = np.pad(values, k // 2, mode="edge")
+    return np.convolve(pad, np.ones(k) / k, mode="valid")[: len(values)]
+
+
+def cohort_curve(curves, run_ids, metrics, max_step=None, grid=None, smooth_k=1):
+    """Return (x, mean, sem) aligned across all runs in ``run_ids`` without extrapolating."""
+    series = [_lookup_curve(curves, rid, metrics, max_step=max_step) for rid in run_ids]
+    if len(series) == 1:
+        x, y = series[0]
+        return x, smooth(y, smooth_k), None
+    x_min = max(s[0][0] for s in series)
+    x_max = min(s[0][-1] for s in series)
+    if grid is None:
+        n_pts = max(len(s[0]) for s in series)
+        grid = np.linspace(x_min, x_max, n_pts)
+    else:
+        grid = np.asarray(grid, dtype=np.float64)
+        grid = grid[(grid >= x_min - 1e-9) & (grid <= x_max + 1e-9)]
+        if grid.size == 0:
+            grid = np.linspace(x_min, x_max, max(len(s[0]) for s in series))
+    aligned = np.vstack([np.interp(grid, x, y) for x, y in series])
+    if smooth_k > 1:
+        aligned = np.vstack([smooth(row, smooth_k) for row in aligned])
+    mean = aligned.mean(axis=0)
+    sem = aligned.std(axis=0, ddof=1) / math.sqrt(len(series))
+    return grid, mean, sem
+
+
+def plot_band(ax, x, mean, sem, color, label, ls="-"):
+    if sem is not None:
+        ax.fill_between(x, mean - sem, mean + sem, color=color, alpha=0.18, lw=0)
+    ax.plot(x, mean, color=color, lw=2.0, label=label, ls=ls)
+
+
+def finish(fig, axes, ncol, out: Path):
+    handles, labels = [], []
+    for ax in axes:
+        for h, label in zip(*ax.get_legend_handles_labels()):
+            if label not in labels:
+                handles.append(h)
+                labels.append(label)
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        ncol=ncol,
+        frameon=False,
+        bbox_to_anchor=(0.5, -0.02),
+    )
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def bars(ax, items, colors):
+    xs = np.arange(len(items))
+    y = np.array([v[0] for _, v in items])
+    err = np.array([[v[0] - v[1], v[2] - v[0]] for _, v in items]).T
+    ax.bar(xs, y, color=colors, width=0.65, yerr=err, capsize=2.5, error_kw={"lw": 0.9})
+    ax.set_xticks(
+        xs, [label for label, _ in items], rotation=24, ha="right", fontsize=7
+    )
+
+
+def _sem_tuple(stat: dict[str, float]) -> tuple[float, float, float]:
+    m, s = float(stat["mean"]), float(stat["sem"])
+    return (m, m - s, m + s)
+
+
+def _hns_condition(hns_summary: dict, cond: str) -> dict:
+    for mode in ("deterministic", "stochastic"):
+        if cond in hns_summary.get(mode, {}):
+            return hns_summary[mode][cond]
+    raise KeyError(f"Missing Hide and Seek condition {cond!r}")
+
+
+def duel(curves, out: Path, cohorts: dict, summary5: dict):
+    fig, (a, b, c, d) = plt.subplots(1, 4, figsize=(13.5, 2.7))
+
+    for tier, color in (("easy", GREEN), ("medium", BLUE), ("hard", PURPLE)):
+        x, mean, sem = cohort_curve(
+            curves,
+            cohorts["duel"],
+            f"eval/bot/{tier}/frag_diff_mean",
+            max_step=2.55e6,
+        )
+        plot_band(a, x, mean, sem, color, f"{tier} bot")
+    a.axhline(0, color=GREY, ls="--", lw=0.8)
+    a.set(
+        title="Duel: vs. ZDoom bots",
+        xlabel="Environment steps (M)",
+        ylabel="Frag (kills) difference",
+        xlim=(0, 2.55),
+        xticks=np.arange(0, 2.6, 0.5),
+    )
+    a.legend(fontsize="x-small", frameon=False, loc="lower right")
+
+    d5 = summary5["duel"]
+    items = [
+        ("easy bot", _sem_tuple(d5["bot_easy"]["frag_diff"])),
+        ("medium bot", _sem_tuple(d5["bot_medium"]["frag_diff"])),
+        ("hard bot", _sem_tuple(d5["bot_hard"]["frag_diff"])),
+        ("itself", _sem_tuple(d5["self"]["frag_diff"])),
+        ("random", _sem_tuple(d5["random"]["frag_diff"])),
+        ("random, frozen", _sem_tuple(d5["random[frozen]"]["frag_diff"])),
+    ]
+    bars(b, items, [GREEN] * 3 + [BLUE] * 2 + [GREY])
+    b.axhline(0, color=GREY, lw=0.8)
+    b.set(title="Duel: final policy", ylabel="Frag (kills) difference")
+
+    for metric, color, label in (
+        ("shooter_success_rate", BLUE, "shooter wins"),
+        ("hider_success_rate", ORANGE, "hider survives"),
+        ("hider_suicide_rate", GREY, "hider falls into the pit"),
+    ):
+        x, mean, sem = cohort_curve(
+            curves,
+            cohorts["hns"],
+            f"eval/hide_and_seek/{metric}",
+            max_step=5.05e6,
+            smooth_k=5,
+        )
+        plot_band(c, x, mean, sem, color, label)
+    c.set(
+        title="Hide and Seek: training",
+        xlabel="Environment steps (M)",
+        ylabel="Fraction of rounds",
+        ylim=(-0.03, 1.03),
+    )
+
+    h5 = summary5["hns"]
+    hns_rows = [
+        ("shooter", _hns_condition(h5, "shooter_vs_random_hider")),
+        ("shooter, frozen", _hns_condition(h5, "shooter[frozen]_vs_random_hider")),
+    ]
+    for sigma in (0, 4, 8):
+        hns_rows += [
+            (f"{sigma}°, learned", _hns_condition(h5, f"hider_vs_turret{sigma}")),
+            (f"{sigma}°, random", _hns_condition(h5, f"random_hider_vs_turret{sigma}")),
+        ]
+    kill_sems = [row["kill"]["sem"] for _, row in hns_rows]
+    xs, bottom = np.arange(len(hns_rows)), np.zeros(len(hns_rows))
+    for key, color, label in (
+        ("kill", BLUE, "rocket kill"),
+        ("pit", GREY, "hider falls into the pit"),
+        ("survive", ORANGE, "hider survives"),
+    ):
+        v = np.array([row[key]["mean"] for _, row in hns_rows])
+        yerr = np.array(kill_sems) if key == "kill" else None
+        d.bar(
+            xs,
+            v,
+            bottom=bottom,
+            color=color,
+            width=0.65,
+            label=label,
+            yerr=yerr,
+            capsize=2.0 if yerr is not None else 0,
+            error_kw={"lw": 0.8},
+        )
+        bottom += v
+    d.set_xticks(
+        xs, [label for label, _ in hns_rows], rotation=24, ha="right", fontsize=7
+    )
+    d.set(
+        title="Hide and Seek: final policy", ylabel="Fraction of rounds", ylim=(0, 1.04)
+    )
+    handles, labels = [], []
+    for ax in (c, d):
+        for h, label in zip(*ax.get_legend_handles_labels()):
+            if label not in labels:
+                handles.append(h)
+                labels.append(label)
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        ncol=5,
+        frameon=False,
+        bbox_to_anchor=(0.75, -0.02),
+    )
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def tag(curves, out: Path, cohorts: dict, summary5: dict):
+    fig, (a, b) = plt.subplots(
+        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.15, 1]}
+    )
+    grid = np.linspace(0.0, 1.0, 11)
+    for key, color, label in (
+        ("tag_64", ORANGE, "Simple Tag (visible)"),
+        ("audio_separate", BLUE, "Simple Tag Audio (invisible)"),
+    ):
+        x, mean, sem = cohort_curve(
+            curves,
+            cohorts[key],
+            "eval/tag/round_seconds",
+            max_step=1.03e6,
+            grid=grid,
+        )
+        plot_band(a, x, mean, sem, color, label)
+    a.axhline(120, color=GREY, ls="--", lw=0.8)
+    a.set(
+        title="Capture time during training",
+        xlabel="Environment steps (M)",
+        ylabel="Seconds to capture",
+        xlim=(-0.03, 1.02),
+        xticks=np.arange(0, 1.01, 0.2),
+        ylim=(0, 128),
+    )
+
+    conds = [
+        ("intact", "intact"),
+        ("muted", "audio\nmuted"),
+        ("shuffled", "audio\nshuffled"),
+        ("blind", "blind,\naudio on"),
+        ("blind_muted", "blind,\nmuted"),
+    ]
+    abl = summary5["tag_audio"]["ablations"]
+    items = [(label, _sem_tuple(abl[c]["round_seconds"])) for c, label in conds]
+    bars(b, items, [BLUE] * len(items))
+    b.set(title="Simple Tag Audio: input ablations", ylabel="Seconds to capture")
+    finish(fig, (a, b), 2, out)
+
+
+def communication(curves, out: Path, cohorts: dict, summary5: dict):
+    fig, (a, b) = plt.subplots(
+        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1, 1.25]}
+    )
+    metrics = ("eval/communication/success", "eval/relay/success")
+    grid = np.linspace(0.0, 1.0, 11)
+    for key, color, label in (
+        ("chat", BLUE, "with chat"),
+        ("nochat", ORANGE, "no chat, mobile speaker"),
+    ):
+        x, mean, sem = cohort_curve(
+            curves, cohorts[key], metrics, max_step=1.03e6, grid=grid
+        )
+        plot_band(a, x, mean, sem, color, label)
+    a.set_xlim(-0.03, 1.0)
+    a.set_xticks(np.arange(0, 1.01, 0.2))
+    a.axhline(0.5, color=GREY, ls="--", lw=1, label="50% chance")
+    a.set(
+        title="Success during training",
+        xlabel="Environment steps (M)",
+        ylabel="Success rate",
+        ylim=(-0.03, 1.03),
+    )
+
+    conds = [
+        ("natural", "natural"),
+        ("blocked", "chat\nblocked"),
+        ("silence", "silence"),
+        ("swap", "swap"),
+        ("random", "random"),
+        ("random_mover", "random\nmover"),
+    ]
+    xs = np.arange(len(conds))
+    for offset, name, color in ((-0.2, "chat", BLUE), (0.2, "nochat", ORANGE)):
+        sp = summary5[f"comm_{name}"]["selfplay"]
+        y = np.array([sp[c]["success"]["mean"] for c, _ in conds])
+        sem = np.array([sp[c]["success"]["sem"] for c, _ in conds])
+        b.bar(
+            xs + offset,
+            y,
+            0.38,
+            yerr=np.vstack([sem, sem]),
+            color=color,
+            capsize=2,
+            error_kw={"lw": 0.8},
+        )
+        for x0, v in zip(xs + offset, y):
+            if v < 0.05:
+                b.text(x0, v + 0.04, f"{v:.2f}", ha="center", fontsize=6, color=color)
+    b.axhline(0.5, color=GREY, ls="--", lw=1)
+    b.set_xticks(xs, [label for _, label in conds], fontsize=7)
+    b.set(
+        title="Final policy under channel interventions",
+        ylabel="Success rate",
+        ylim=(0, 1.05),
+    )
+    finish(fig, (a, b), 3, out)
+
+
+def main():
+    results, figures = Path(sys.argv[1]), Path(sys.argv[2])
+    summary5_path = results / "multiagent_5seed_summary.json"
+    if not summary5_path.is_file():
+        raise FileNotFoundError(
+            f"Missing {summary5_path}; run paper_repro/aggregate_multiagent_5seed.py first."
+        )
+    curves = load_curves(results / "training_metrics.csv")
+    summary5 = json.loads(summary5_path.read_text())
+    cohorts = summary5["runs"]
+    if "duel" in summary5 and "hns" in summary5:
+        duel(curves, figures / "duel" / "results_row.pdf", cohorts, summary5)
+    if "tag_audio" in summary5:
+        tag(curves, figures / "tag" / "results.pdf", cohorts, summary5)
+    if "comm_chat" in summary5 and "comm_nochat" in summary5:
+        communication(
+            curves, figures / "communication" / "results.pdf", cohorts, summary5
+        )
+
+
+if __name__ == "__main__":
+    main()
