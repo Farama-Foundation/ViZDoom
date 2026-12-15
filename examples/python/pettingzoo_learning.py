@@ -1618,7 +1618,18 @@ def main():  # noqa: C901
         try:
             import wandb
 
-            checkpoints = sorted((experiment.folder_name / "checkpoints").glob("*.pt"))
+            checkpoints = sorted(
+                (experiment.folder_name / "checkpoints").glob("*.pt"),
+                key=lambda p: (
+                    (
+                        int(p.stem.removeprefix("checkpoint_"))
+                        if p.stem.startswith("checkpoint_")
+                        and p.stem.removeprefix("checkpoint_").isdigit()
+                        else -1
+                    ),
+                    p.name,
+                ),
+            )
             if not checkpoints:
                 raise RuntimeError("Training completed without a final checkpoint")
             artifact = wandb.Artifact(f"{run_id}-checkpoint", type="model")
