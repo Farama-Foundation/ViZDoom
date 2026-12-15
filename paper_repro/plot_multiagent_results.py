@@ -23,18 +23,30 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-BLUE, ORANGE, GREEN, PURPLE, GREY = "#2a77d6", "#ec6a3a", "#1aa97a", "#5b4bb7", "0.45"
+BLUE, DARK_BLUE, ORANGE, GREEN, PURPLE, GREY = (
+    "#2a77d6",
+    "#174e78",
+    "#ec6a3a",
+    "#1aa97a",
+    "#5b4bb7",
+    "0.45",
+)
 plt.rcParams.update(
     {
-        "font.size": 9,
+        "font.size": 10,
+        "axes.titlesize": 10.5,
+        "axes.labelsize": 9.5,
+        "xtick.labelsize": 8.5,
+        "ytick.labelsize": 8.5,
+        "legend.fontsize": 8.5,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "axes.grid": True,
         "axes.grid.axis": "y",
         "grid.color": "0.85",
         "axes.edgecolor": "0.6",
-        "xtick.color": "0.3",
-        "ytick.color": "0.3",
+        "xtick.color": "0.25",
+        "ytick.color": "0.25",
     }
 )
 
@@ -100,6 +112,13 @@ def cohort_curve(curves, run_ids, metrics, max_step=None, grid=None, smooth_k=1)
         grid = grid[(grid >= x_min - 1e-9) & (grid <= x_max + 1e-9)]
         if grid.size == 0:
             grid = np.linspace(x_min, x_max, max(len(s[0]) for s in series))
+        else:
+            pts = [grid]
+            if grid[0] - x_min > 1e-3:
+                pts.insert(0, np.array([x_min]))
+            if x_max - grid[-1] > 1e-3:
+                pts.append(np.array([x_max]))
+            grid = np.concatenate(pts)
     aligned = np.vstack([np.interp(grid, x, y) for x, y in series])
     if smooth_k > 1:
         aligned = np.vstack([smooth(row, smooth_k) for row in aligned])
@@ -114,35 +133,51 @@ def plot_band(ax, x, mean, sem, color, label, ls="-"):
     ax.plot(x, mean, color=color, lw=2.0, label=label, ls=ls)
 
 
-def finish(fig, axes, ncol, out: Path, legend_x: float = 0.5):
-    handles, labels = [], []
-    for ax in axes:
-        for h, label in zip(*ax.get_legend_handles_labels()):
-            if label not in labels:
-                handles.append(h)
-                labels.append(label)
-    fig.legend(
-        handles,
-        labels,
-        loc="lower center",
-        ncol=ncol,
-        frameon=False,
-        bbox_to_anchor=(legend_x, -0.02),
-    )
-    fig.tight_layout(rect=(0, 0.1, 1, 1))
+def finish(
+    fig,
+    axes,
+    ncol,
+    out: Path,
+    legend_x: float = 0.5,
+    legend_y: float = -0.02,
+    bottom_pad: float = 0.12,
+):
+    if axes:
+        handles, labels = [], []
+        for ax in axes:
+            for h, label in zip(*ax.get_legend_handles_labels()):
+                if label not in labels:
+                    handles.append(h)
+                    labels.append(label)
+        if handles:
+            fig.legend(
+                handles,
+                labels,
+                loc="lower center",
+                ncol=ncol,
+                frameon=False,
+                bbox_to_anchor=(legend_x, legend_y),
+                columnspacing=1.2,
+                handletextpad=0.5,
+            )
+    fig.tight_layout(rect=(0, bottom_pad if axes else 0, 1, 1), w_pad=1.0)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
     print(f"wrote {out}")
 
 
-def bars(ax, items, colors):
+def bars(ax, items, colors, fontsize: float = 8.0, rotation: float = 26):
     xs = np.arange(len(items))
     y = np.array([v[0] for _, v in items])
     err = np.array([[v[0] - v[1], v[2] - v[0]] for _, v in items]).T
     ax.bar(xs, y, color=colors, width=0.65, yerr=err, capsize=2.5, error_kw={"lw": 0.9})
     ax.set_xticks(
-        xs, [label for label, _ in items], rotation=24, ha="right", fontsize=7
+        xs,
+        [label for label, _ in items],
+        rotation=rotation,
+        ha="right" if rotation else "center",
+        fontsize=fontsize,
     )
 
 
@@ -159,43 +194,43 @@ def _hns_condition(hns_summary: dict, cond: str) -> dict:
 
 
 def duel(curves, out: Path, cohorts: dict, summary5: dict):
-    fig, (a, b, c, d) = plt.subplots(1, 4, figsize=(13.5, 2.7))
+    fig, (a, b, c, d) = plt.subplots(1, 4, figsize=(10.6, 2.45))
 
-    for tier, color in (("easy", GREEN), ("medium", BLUE), ("hard", PURPLE)):
+    for tier, color in (("easy", "#7fd4b3"), ("medium", GREEN), ("hard", "#0e6b4d")):
         x, mean, sem = cohort_curve(
             curves,
             cohorts["duel"],
             f"eval/bot/{tier}/frag_diff_mean",
             max_step=2.55e6,
         )
-        plot_band(a, x, mean, sem, color, f"{tier} bot")
+        plot_band(a, x, mean, sem, color, f"vs. {tier} bot")
     a.axhline(0, color=GREY, ls="--", lw=0.8)
     a.set(
-        title="Duel: vs. ZDoom bots",
+        title="Duel: vs. bots",
         xlabel="Environment steps (M)",
-        ylabel="Frag (kills) difference",
+        ylabel="Frag difference",
         xlim=(0, 2.55),
         xticks=np.arange(0, 2.6, 0.5),
     )
-    a.legend(fontsize="x-small", frameon=False, loc="lower right")
+    a.legend(fontsize=7.8, frameon=False, loc="lower right", handlelength=1.5)
 
     d5 = summary5["duel"]
     items = [
         ("easy bot", _sem_tuple(d5["bot_easy"]["frag_diff"])),
-        ("medium bot", _sem_tuple(d5["bot_medium"]["frag_diff"])),
+        ("med. bot", _sem_tuple(d5["bot_medium"]["frag_diff"])),
         ("hard bot", _sem_tuple(d5["bot_hard"]["frag_diff"])),
         ("itself", _sem_tuple(d5["self"]["frag_diff"])),
         ("random", _sem_tuple(d5["random"]["frag_diff"])),
-        ("random, frozen", _sem_tuple(d5["random[frozen]"]["frag_diff"])),
+        ("rand. frozen", _sem_tuple(d5["random[frozen]"]["frag_diff"])),
     ]
-    bars(b, items, [GREEN] * 3 + [BLUE] * 2 + [GREY])
+    bars(b, items, [GREEN] * 3 + [BLUE] * 2 + [GREY], fontsize=8.0, rotation=28)
     b.axhline(0, color=GREY, lw=0.8)
-    b.set(title="Duel: final policy", ylabel="Frag (kills) difference")
+    b.set(title="Duel: final policy", ylabel="Frag difference")
 
     for metric, color, label in (
-        ("shooter_success_rate", BLUE, "shooter wins"),
+        ("shooter_success_rate", BLUE, "shooter wins (rocket kill at right)"),
+        ("hider_suicide_rate", GREY, "hider falls into pit"),
         ("hider_success_rate", ORANGE, "hider survives"),
-        ("hider_suicide_rate", GREY, "hider falls into the pit"),
     ):
         x, mean, sem = cohort_curve(
             curves,
@@ -215,20 +250,16 @@ def duel(curves, out: Path, cohorts: dict, summary5: dict):
     h5 = summary5["hns"]
     hns_rows = [
         ("shooter", _hns_condition(h5, "shooter_vs_random_hider")),
-        ("shooter, frozen", _hns_condition(h5, "shooter[frozen]_vs_random_hider")),
+        ("sh. frozen", _hns_condition(h5, "shooter[frozen]_vs_random_hider")),
     ]
     for sigma in (0, 4, 8):
         hns_rows += [
-            (f"{sigma}°, learned", _hns_condition(h5, f"hider_vs_turret{sigma}")),
-            (f"{sigma}°, random", _hns_condition(h5, f"random_hider_vs_turret{sigma}")),
+            (f"{sigma}° learn", _hns_condition(h5, f"hider_vs_turret{sigma}")),
+            (f"{sigma}° rand", _hns_condition(h5, f"random_hider_vs_turret{sigma}")),
         ]
     kill_sems = [row["kill"]["sem"] for _, row in hns_rows]
     xs, bottom = np.arange(len(hns_rows)), np.zeros(len(hns_rows))
-    for key, color, label in (
-        ("kill", BLUE, "rocket kill"),
-        ("pit", GREY, "hider falls into the pit"),
-        ("survive", ORANGE, "hider survives"),
-    ):
+    for key, color in (("kill", BLUE), ("pit", GREY), ("survive", ORANGE)):
         v = np.array([row[key]["mean"] for _, row in hns_rows])
         yerr = np.array(kill_sems) if key == "kill" else None
         d.bar(
@@ -237,29 +268,30 @@ def duel(curves, out: Path, cohorts: dict, summary5: dict):
             bottom=bottom,
             color=color,
             width=0.65,
-            label=label,
             yerr=yerr,
             capsize=2.0 if yerr is not None else 0,
             error_kw={"lw": 0.8},
         )
         bottom += v
     d.set_xticks(
-        xs, [label for label, _ in hns_rows], rotation=24, ha="right", fontsize=7
+        xs, [label for label, _ in hns_rows], rotation=30, ha="right", fontsize=7.8
     )
     d.set(
-        title="Hide and Seek: final policy", ylabel="Fraction of rounds", ylim=(0, 1.04)
+        title="Hide and Seek: final policy",
+        ylabel="Fraction of rounds",
+        ylim=(0, 1.05),
     )
-    finish(fig, (c, d), 5, out, legend_x=0.75)
+    finish(fig, (c,), 3, out, legend_x=0.73, legend_y=-0.03, bottom_pad=0.14)
 
 
 def tag(curves, out: Path, cohorts: dict, summary5: dict):
     fig, (a, b) = plt.subplots(
-        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.15, 1]}
+        1, 2, figsize=(5.6, 2.55), gridspec_kw={"width_ratios": [1.0, 1.25]}
     )
     grid = np.linspace(0.0, 1.0, 11)
     for key, color, label in (
-        ("tag_64", ORANGE, "Simple Tag (visible)"),
-        ("audio_separate", BLUE, "Simple Tag Audio (invisible)"),
+        ("tag_64", ORANGE, "Simple Tag"),
+        ("audio_separate", BLUE, "Simple Tag Audio"),
     ):
         x, mean, sem = cohort_curve(
             curves,
@@ -270,60 +302,90 @@ def tag(curves, out: Path, cohorts: dict, summary5: dict):
         )
         plot_band(a, x, mean, sem, color, label)
     a.axhline(120, color=GREY, ls="--", lw=0.8)
+    a.text(0.99, 122.5, "timeout", ha="right", va="bottom", fontsize=7.5, color=GREY)
     a.set(
-        title="Capture time during training",
-        xlabel="Environment steps (M)",
-        ylabel="Seconds to capture",
+        title="Capture time (training)",
+        xlabel="Env. steps (M)",
+        ylabel="Seconds (cap 120)",
         xlim=(-0.03, 1.02),
-        xticks=np.arange(0, 1.01, 0.2),
-        ylim=(0, 128),
+        xticks=np.arange(0, 1.01, 0.25),
+        ylim=(0, 132),
     )
+    a.legend(loc="center right", frameon=False, fontsize=8.0, handlelength=1.4)
 
     conds = [
         ("intact", "intact"),
-        ("muted", "audio\nmuted"),
-        ("shuffled", "audio\nshuffled"),
-        ("blind", "blind,\naudio on"),
-        ("blind_muted", "blind,\nmuted"),
+        ("muted", "muted"),
+        ("shuffled", "shuff."),
+        ("blind", "blind"),
+        ("blind_muted", "blind+\nmuted"),
     ]
-    abl = summary5["tag_audio"]["ablations"]
-    items = [(label, _sem_tuple(abl[c]["round_seconds"])) for c, label in conds]
-    bars(b, items, [BLUE] * len(items))
-    b.set(title="Simple Tag Audio: input ablations", ylabel="Seconds to capture")
-    finish(fig, (a, b), 2, out)
+    abl_690 = summary5["tag_audio"]["ablations"]
+    abl_1380 = summary5.get("tag_audio_heldout_1380", {}).get("ablations")
+    xs = np.arange(len(conds))
+    if abl_1380:
+        for offset, abl, color, label in (
+            (-0.19, abl_690, BLUE, "train (690²)"),
+            (0.19, abl_1380, DARK_BLUE, "held-out (1380²)"),
+        ):
+            y = np.array([abl[c]["round_seconds"]["mean"] for c, _ in conds])
+            sem = np.array([abl[c]["round_seconds"]["sem"] for c, _ in conds])
+            b.bar(
+                xs + offset,
+                y,
+                0.36,
+                yerr=np.vstack([sem, sem]),
+                color=color,
+                label=label,
+                capsize=2.0,
+                error_kw={"lw": 0.8},
+            )
+        b.set_xticks(xs, [label for _, label in conds], fontsize=8.0)
+        b.set(
+            title="Audio ablations (0.6M)",
+            ylabel="Seconds to capture",
+            ylim=(0, 74),
+        )
+        b.legend(loc="upper left", frameon=False, fontsize=7.8, handlelength=1.2)
+        finish(fig, (), 1, out, bottom_pad=0.0)
+    else:
+        items = [(label, _sem_tuple(abl_690[c]["round_seconds"])) for c, label in conds]
+        bars(b, items, [BLUE] * len(items), fontsize=8.0, rotation=0)
+        b.set(title="Audio ablations (0.6M)", ylabel="Seconds to capture")
+        finish(fig, (), 1, out, bottom_pad=0.0)
 
 
 def communication(curves, out: Path, cohorts: dict, summary5: dict):
     fig, (a, b) = plt.subplots(
-        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1, 1.25]}
+        1, 2, figsize=(5.6, 2.55), gridspec_kw={"width_ratios": [1.0, 1.3]}
     )
     metrics = ("eval/communication/success", "eval/relay/success")
     grid = np.linspace(0.0, 1.0, 11)
     for key, color, label in (
         ("chat", BLUE, "with chat"),
-        ("nochat", ORANGE, "no chat, mobile speaker"),
+        ("nochat", ORANGE, "no chat (mobile)"),
     ):
         x, mean, sem = cohort_curve(
             curves, cohorts[key], metrics, max_step=1.03e6, grid=grid
         )
         plot_band(a, x, mean, sem, color, label)
     a.set_xlim(-0.03, 1.0)
-    a.set_xticks(np.arange(0, 1.01, 0.2))
+    a.set_xticks(np.arange(0, 1.01, 0.25))
     a.axhline(0.5, color=GREY, ls="--", lw=1, label="50% chance")
     a.set(
-        title="Success during training",
-        xlabel="Environment steps (M)",
+        title="Training success",
+        xlabel="Env. steps (M)",
         ylabel="Success rate",
-        ylim=(-0.03, 1.03),
+        ylim=(-0.03, 1.05),
     )
 
     conds = [
-        ("natural", "natural"),
-        ("blocked", "chat\nblocked"),
-        ("silence", "silence"),
+        ("natural", "nat."),
+        ("blocked", "block"),
+        ("silence", "silent"),
         ("swap", "swap"),
-        ("random", "random"),
-        ("random_mover", "random\nmover"),
+        ("random", "rand."),
+        ("random_mover", "rand.\nmover"),
     ]
     xs = np.arange(len(conds))
     for offset, name, color in ((-0.2, "chat", BLUE), (0.2, "nochat", ORANGE)):
@@ -336,20 +398,20 @@ def communication(curves, out: Path, cohorts: dict, summary5: dict):
             0.38,
             yerr=np.vstack([sem, sem]),
             color=color,
-            capsize=2,
+            capsize=2.0,
             error_kw={"lw": 0.8},
         )
         for x0, v in zip(xs + offset, y):
             if v < 0.05:
-                b.text(x0, v + 0.04, f"{v:.2f}", ha="center", fontsize=6, color=color)
+                b.text(x0, v + 0.04, f"{v:.2f}", ha="center", fontsize=7.2, color=color)
     b.axhline(0.5, color=GREY, ls="--", lw=1)
-    b.set_xticks(xs, [label for _, label in conds], fontsize=7)
+    b.set_xticks(xs, [label for _, label in conds], fontsize=7.8)
     b.set(
-        title="Final policy under channel interventions",
+        title="Channel interventions",
         ylabel="Success rate",
-        ylim=(0, 1.05),
+        ylim=(0, 1.06),
     )
-    finish(fig, (a, b), 3, out)
+    finish(fig, (a,), 3, out, legend_x=0.5, legend_y=-0.04, bottom_pad=0.14)
 
 
 def main():
