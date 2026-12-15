@@ -28,10 +28,9 @@ from vizdoom.pettingzoo_wrapper.base_env_common import configure_doom_game
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def scripted_action(n_buttons, idx, t, rng):
-    # mostly forward/turn so players spread out; seeded so snapshots reproduce
-    action = (rng.random(n_buttons) < 0.3).astype(float).tolist()
-    return action
+def scripted_action(n_buttons, rng):
+    # Independent 30% button press probability per step; seeded so snapshots reproduce.
+    return (rng.random(n_buttons) < 0.3).astype(float).tolist()
 
 
 def player(idx, args, queue):
@@ -65,9 +64,7 @@ def player(idx, args, queue):
         if args.say and idx == 0 and t == args.tics - 6:
             game.send_game_command(f"say {args.say}")
         frozen = args.still is not None and idx in args.still
-        game.make_action(
-            [0.0] * n if frozen else scripted_action(n, idx, t, rng), args.skip
-        )
+        game.make_action([0.0] * n if frozen else scripted_action(n, rng), args.skip)
         if game.is_episode_finished():  # a random USE can end it: keep the last frame
             break
         state = game.get_state()
