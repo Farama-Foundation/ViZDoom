@@ -123,3 +123,6 @@ src/vizdoom/zlib/CTestTestfile.cmake
 
 # Checkpoint folder
 checkpoints/
+
+# Generated paper reproduction held-out assets
+paper_repro/assets/
