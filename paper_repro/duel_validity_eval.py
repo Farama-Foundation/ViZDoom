@@ -6,7 +6,7 @@ Evaluation for self-play. Output:
 
 into `validity_eval/summary.json`, `validity_eval/report.md`, per-episode `validity_eval/episodes.jsonl`.
 
-python -m pettingzoo_wrapper.duel_validity_eval <path_to_checkpoint.pt> --episodes 5 --workers 6 --modes deterministic --wandb
+python -m paper_repro.duel_validity_eval <path_to_checkpoint.pt> --episodes 5 --workers 6 --modes deterministic --wandb
 """
 
 from __future__ import annotations
@@ -31,8 +31,11 @@ from typing import Any
 
 import numpy as np
 
-from .base_env_common import TRAINING_RESPAWN_DELAY
-from .bot_eval_types import BotEvalConfig, bootstrap_percentile_ci
+from vizdoom.pettingzoo_wrapper.base_env_common import TRAINING_RESPAWN_DELAY
+from vizdoom.pettingzoo_wrapper.bot_eval_types import (
+    BotEvalConfig,
+    bootstrap_percentile_ci,
+)
 
 
 AGENTS = ("agent_0", "agent_1")
@@ -128,7 +131,10 @@ def _close_reloaded_experiment(experiment: Any) -> None:
 
 
 def load_policy_bundle(checkpoint: Path, device: str = "cpu") -> PolicyBundle:
-    from .bot_eval_policy import TorchRLPolicyAdapter, load_bot_eval_experiment
+    from vizdoom.pettingzoo_wrapper.bot_eval_policy import (
+        TorchRLPolicyAdapter,
+        load_bot_eval_experiment,
+    )
 
     experiment = load_bot_eval_experiment(checkpoint)
     group = next(iter(experiment.group_map))
@@ -388,7 +394,7 @@ _BUNDLE_CACHE: dict[str, PolicyBundle] = {}
 def _canonical_module():
     """This module under its import name (`<package>.duel_validity_eval`).
 
-    Under `python -m pettingzoo_wrapper.duel_validity_eval` this file runs as
+    Under `python -m paper_repro.duel_validity_eval` this file runs as
     `__main__` (and is re-imported as `__mp_main__` in spawned workers), while
     `hide_and_seek_validity` imports `load_cached_bundle` from the *package*
     module - a second module object with its own `_WORKER_LOCK`/`_BUNDLE_CACHE`.
@@ -481,7 +487,7 @@ def write_eval_config(scenario_config: Path, target_dir: Path) -> Path:
 
 
 def _run_bot_job(job: Job, bundle: PolicyBundle) -> list[EpisodeStats]:
-    from .bot_eval_duel import BotDuelEvaluator
+    from vizdoom.pettingzoo_wrapper.bot_eval_duel import BotDuelEvaluator
 
     config = BotEvalConfig(
         scenario=bundle.scenario,
@@ -493,7 +499,7 @@ def _run_bot_job(job: Job, bundle: PolicyBundle) -> list[EpisodeStats]:
     )
     evaluator = BotDuelEvaluator(config)
     # bot eval feeds raw frames, so this adapter has to stack itself
-    from .bot_eval_policy import TorchRLPolicyAdapter
+    from vizdoom.pettingzoo_wrapper.bot_eval_policy import TorchRLPolicyAdapter
 
     adapter = bundle.adapters[0]
     policy = TorchRLPolicyAdapter(
@@ -556,7 +562,7 @@ def run_job(job: Job) -> tuple[Job, list[EpisodeStats], str | None]:
         if job.opponent == "bots":
             return job, _run_bot_job(job, bundle), None
 
-        from . import make
+        from vizdoom.pettingzoo_wrapper import make
 
         rng = random.Random(job.seed)
         opponent_adapter = None
@@ -1213,7 +1219,9 @@ def experiment_meta(experiment_folder: Path) -> tuple[str | None, str | None]:
     try:
         import pickle
 
-        from .bot_eval_policy import register_training_script_classes
+        from vizdoom.pettingzoo_wrapper.bot_eval_policy import (
+            register_training_script_classes,
+        )
 
         register_training_script_classes()
         # BenchMARL pickles the task object itself (VizdoomTask.config holds the CLI task config)
