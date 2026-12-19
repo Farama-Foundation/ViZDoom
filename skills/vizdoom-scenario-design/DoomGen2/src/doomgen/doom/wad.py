@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import shutil
+import struct
 import subprocess
+import tempfile
+import warnings
 from typing import Optional, Any
 from pathlib import Path
 
@@ -16,6 +18,9 @@ try:
 except ImportError:
     OMGIFOL_AVAILABLE = False
     WAD = None
+
+
+LINE_SET_IDENTIFICATION = 121
 
 
 class WADWriter:
@@ -53,12 +58,14 @@ class WADWriter:
         from omg.lump import Lump
         self.wad.data[name] = Lump(data)
 
-    def save(self, filepath: str | Path) -> None:
-        """Write the WAD to disk."""
+    def save(self, filepath: str | Path, maps: dict[str, 'DoomMapData'] | None = None) -> None:
+        """Write the WAD to disk, with exactly `maps` (default: the registered maps)."""
         filepath = Path(filepath)
         filepath.parent.mkdir(parents=True, exist_ok=True)
 
-        for name, map_data in self.maps.items():
+        for name in list(self.wad.maps.keys()):
+            del self.wad.maps[name]
+        for name, map_data in (self.maps if maps is None else maps).items():
             self._build_map(name, map_data)
 
         self.wad.to_file(str(filepath))
@@ -69,6 +76,8 @@ class WADWriter:
             raise ValueError(
                 "map_data.scripts is set without compiled map_data.behavior; call acs.compile() first"
             )
+        if map_data.behavior is not None and len(map_data.behavior) == 0:
+            raise ValueError("map_data.behavior is empty; pass compiled ACS bytecode or None")
         editor = OMGMapEditor()
         use_hexen_format = map_data.behavior is not None
 
@@ -100,9 +109,9 @@ class WADWriter:
             side_kwargs = {
                 'off_x': sd.get('x_offset', 0),
                 'off_y': sd.get('y_offset', 0),
-                'tx_up': sd.get('upper_texture', '-') if sd.get('upper_texture') != '-' else '-',
-                'tx_low': sd.get('lower_texture', '-') if sd.get('lower_texture') != '-' else '-',
-                'tx_mid': sd.get('middle_texture', 'STARTAN2') if sd.get('middle_texture') != '-' else '-',
+                'tx_up': sd.get('upper_texture', '-'),
+                'tx_low': sd.get('lower_texture', '-'),
+                'tx_mid': sd.get('middle_texture', 'STARTAN2'),
                 'sector': sd.get('sector', 0)
             }
             standard_keys = {'x_offset', 'y_offset', 'upper_texture', 'lower_texture', 'middle_texture', 'sector'}
@@ -113,17 +122,28 @@ class WADWriter:
             editor.sidedefs.append(Sidedef(**side_kwargs))
 
         if use_hexen_format:
-            for ld in map_data.linedefs:
+            for i, ld in enumerate(map_data.linedefs):
+                action = ld.get('special', 0)
+                args = [ld.get(f'arg{k}', 0) for k in range(5)]
+                tag = ld.get('tag', 0)
+                if tag:
+                    if action or any(args):
+                        raise ValueError(
+                            f"linedef {i}: Hexen-format (ACS) maps have no linedef tag field; "
+                            f"pass tag {tag} through the special's args instead"
+                        )
+                    action = LINE_SET_IDENTIFICATION
+                    args = [tag & 0xFF, 0, 0, 0, (tag >> 8) & 0xFF]
                 editor.linedefs.append(ZLinedef(
                     vx_a=ld['start_vertex'],
                     vx_b=ld['end_vertex'],
                     flags=ld.get('flags', 1),
-                    action=ld.get('special', 0),
-                    arg0=ld.get('arg0', 0),
-                    arg1=ld.get('arg1', 0),
-                    arg2=ld.get('arg2', 0),
-                    arg3=ld.get('arg3', 0),
-                    arg4=ld.get('arg4', 0),
+                    action=action,
+                    arg0=args[0],
+                    arg1=args[1],
+                    arg2=args[2],
+                    arg3=args[3],
+                    arg4=args[4],
                     front=ld.get('front_sidedef', -1),
                     back=ld.get('back_sidedef', -1)
                 ))
@@ -148,10 +168,8 @@ class WADWriter:
                 thing.type = t['type']
                 thing.angle = t.get('angle', 0)
                 f = t.get('flags', HEXEN_DEFAULT_FLAGS)
-                # Doom-format thing flags omit the Hexen game-mode bits, so add
-                # them when callers pass a low-value Doom-style flag mask.
                 if f < 256:
-                    f |= (256 | 512 | 1024)
+                    f = _doom_to_hexen_thing_flags(f)
                 thing.flags = f
 
                 thing.tid = t.get('tid', 0)
@@ -188,28 +206,92 @@ class WADWriter:
         self.wad.maps[name] = map_lumps
 
 
-def run_zdbsp(wad_path: str | Path, zdbsp_path: str = "zdbsp") -> bool:
-    """Run ZDBSP in place to build node-related lumps for a WAD."""
+def _doom_to_hexen_thing_flags(doom_flags: int) -> int:
+    """Translate a Doom-format thing flag mask to the Hexen layout.
+
+    Bits 0-3 (skills, ambush) are shared. Doom 0x10 means multiplayer-only,
+    but in Hexen 0x10 means dormant, so it maps to clearing the single-player
+    bit instead. Boom's 0x20/0x40 (not in DM / not in coop) clear the
+    corresponding Hexen game-mode bits, and MBF's 0x80 (friendly) becomes
+    ZDoom's Hexen-format friendly bit 0x2000.
+    """
+    flags = (doom_flags & 0x0F) | 256 | 512 | 1024
+    if doom_flags & 0x80:
+        flags |= 0x2000
+    if doom_flags & 0x10:
+        flags &= ~256
+    if doom_flags & 0x20:
+        flags &= ~1024
+    if doom_flags & 0x40:
+        flags &= ~512
+    return flags
+
+
+def run_zdbsp(wad_path: str | Path, zdbsp_path: str = "zdbsp", timeout: float = 120) -> bool:
+    """Run ZDBSP in place to build node-related lumps for a WAD.
+
+    Returns True on success and False if ZDBSP is missing, cannot run, fails
+    or times out; failures are reported with ``warnings.warn``. The input WAD
+    is only replaced after a successful run, and ZDBSP writes into a private
+    temporary directory, so no other files are touched.
+    """
     wad_path = Path(wad_path)
     resolved = shutil.which(zdbsp_path)
     if resolved is None:
         return False
 
-    tmp_path = wad_path.with_suffix(".zdbsp_tmp.wad")
     try:
-        subprocess.run(
-            [resolved, "-o", tmp_path, wad_path],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        tmp_path.replace(wad_path)
+        staging = tempfile.TemporaryDirectory(dir=wad_path.parent, prefix=".zdbsp-")
+    except OSError as exc:
+        warnings.warn(f"Cannot create a ZDBSP staging directory next to {wad_path}: {exc}")
+        return False
+    with staging as tmpdir:
+        tmp_path = Path(tmpdir) / wad_path.name
+        try:
+            subprocess.run(
+                [resolved, "-o", str(tmp_path), str(wad_path)],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=timeout,
+            )
+        except subprocess.CalledProcessError as exc:
+            details = (exc.stderr or exc.stdout or "").strip()
+            warnings.warn(f"ZDBSP failed with exit code {exc.returncode} for {wad_path}: {details}")
+            return False
+        except subprocess.TimeoutExpired:
+            warnings.warn(f"ZDBSP timed out after {timeout}s for {wad_path}")
+            return False
+        except OSError as exc:
+            warnings.warn(f"ZDBSP at '{resolved}' cannot run on this platform: {exc}")
+            return False
+        if not _looks_like_wad(tmp_path):
+            warnings.warn(f"ZDBSP exited successfully but wrote no valid WAD for {wad_path}; keeping the original")
+            return False
+        try:
+            tmp_path.replace(wad_path)
+        except OSError as exc:
+            warnings.warn(f"Could not replace {wad_path} with the ZDBSP output: {exc}")
+            return False
         return True
+
+
+def _looks_like_wad(path: Path) -> bool:
+    """True if `path` is a WAD whose directory and every lump fit inside the file."""
+    try:
+        data = path.read_bytes()
     except OSError:
         return False
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+    if len(data) < 12 or data[:4] not in (b"PWAD", b"IWAD"):
+        return False
+    num_lumps, dir_offset = struct.unpack_from("<ii", data, 4)
+    if num_lumps <= 0 or dir_offset < 12 or dir_offset + 16 * num_lumps > len(data):
+        return False
+    for i in range(num_lumps):
+        offset, size = struct.unpack_from("<ii", data, dir_offset + 16 * i)
+        if size < 0 or offset < 0 or (size and offset + size > len(data)):
+            return False
+    return True
 
 
 class DoomMapData:

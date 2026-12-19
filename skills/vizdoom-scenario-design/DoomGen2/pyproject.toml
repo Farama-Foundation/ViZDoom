@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "doomgen"
-version = "0.1.0"
+version = "0.4.0"
 description = "A modular Python library for generating Doom WAD files, targeted at MARL benchmarks"
 readme = "README.md"
 license = {text = "MIT"}

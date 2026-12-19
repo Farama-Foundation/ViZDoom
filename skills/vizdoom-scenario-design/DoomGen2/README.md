@@ -28,6 +28,28 @@ automatically to `acc`/`zdbsp` on `PATH` (get prebuilt Linux binaries or source 
 <https://github.com/ZDoom/acc/releases>, or pass `--acc`). ZDBSP is optional and skipped
 automatically when unavailable — ViZDoom builds nodes at load time.
 
+### Changes from upstream COMRAD DoomGen2
+
+This copy fixes bugs that are not yet upstream; each fix has a regression test in `tests/`.
+Carry these changes over (or upstream them) when syncing:
+
+- `ProceduralMapBuilder.build` writes a fresh copy of `map_data` and returns it, so repeated
+  builds no longer duplicate geometry; `map_data` itself is never modified. Read generated
+  geometry from the return value. `WADWriter.save(path, maps=...)` writes exactly the given maps.
+- `nav_graph` / `pick_spawn_pairs` treat every line between the selected areas that
+  `MapTranslator` writes as impassable (`MapTranslator.blocking_edges`, in the WAD's rounded
+  coordinates) as a wall.
+- `ACSBuilder.compile` never returns stale bytecode and raises instead of returning `None`:
+  `FileNotFoundError` when no ACC is found, `RuntimeError` when ACC fails to run or compile.
+- `define_door_logic` honours `close_time`; `define_teleport_logic` turns lines tagged
+  `source_tag` into teleporters; `define_spawn_enemies` takes an actor class name such as
+  `"DoomImp"` (integers raise `ValueError`).
+- `run_zdbsp` returns `False` on any failure, has a timeout and touches no other files.
+- Hexen-format (ACS) maps keep linedef tags (`Line_SetIdentification`); a tagged line that
+  also has a special, or empty `behavior=b""`, raises `ValueError`. Doom thing flags are
+  converted to the Hexen layout.
+- The package version in `pyproject.toml` matches `doomgen.__version__` (0.4.0).
+
 ## Quick Start
 
 ```python

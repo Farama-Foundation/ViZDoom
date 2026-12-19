@@ -58,8 +58,12 @@ def _candidate_edges(pts: np.ndarray) -> set[tuple[int, int]]:
         return {(int(min(u, v)), int(max(u, v))) for u, v in zip(order, order[1:])}
 
 
-def build_nav_graph(free, points: Sequence[Sequence[float]]) -> NavGraph:
-    """Delaunay graph of `points`, keeping only edges whose segment stays in `free`."""
+def build_nav_graph(free, points: Sequence[Sequence[float]], barriers=None) -> NavGraph:
+    """Delaunay graph of `points`, keeping only edges whose segment stays in `free`.
+
+    Edges that intersect `barriers` (e.g. wall lines) are always dropped, so a
+    barrier thinner than the coverage tolerance still blocks movement.
+    """
     pts_list = [(float(p[0]), float(p[1])) for p in points]
     pts = np.asarray(pts_list, dtype=float).reshape(-1, 2)
     graph = nx.Graph()
@@ -70,6 +74,8 @@ def build_nav_graph(free, points: Sequence[Sequence[float]]) -> NavGraph:
     if edges and free is not None and not free.is_empty:
         lines = shapely.linestrings([[pts[u], pts[v]] for u, v in edges])
         inside = shapely.covers(free.buffer(0.5), lines)
+        if barriers is not None and not barriers.is_empty:
+            inside &= ~shapely.intersects(barriers, lines)
         for (u, v), ok in zip(edges, inside):
             if ok:
                 graph.add_edge(u, v, weight=float(np.hypot(*(pts[u] - pts[v]))))
