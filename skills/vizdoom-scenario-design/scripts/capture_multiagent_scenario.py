@@ -1,31 +1,32 @@
 #!/usr/bin/env python3
-"""Capture one synchronised multi-agent snapshot of a ViZDoom scenario.
+"""Capture one synchronised single- or multi-agent snapshot of a ViZDoom scenario.
 
-Generalised copy of the repository's ``scripts/capture_multiagent_scenario.py``:
-the scenario can be a ``.cfg`` path or a scenario name (looked up in
-``vizdoom.scenarios_path`` and ``./scenarios``), and the WAD for the top-down map
-is taken from the cfg's ``doom_scenario_path`` (or ``--wad``).
+Accepts a ``.cfg`` path or a scenario name (looked up in ``vizdoom.scenarios_path``
+and ``./scenarios``). The WAD for the top-down map comes from the cfg's
+``doom_scenario_path`` (or ``--wad``).
 
-Every player runs in its own process with the training game setup
-(``vizdoom.pettingzoo_wrapper.base_env_common.configure_doom_game``), plays a
-seeded scripted policy for T steps and saves its egocentric screen, pose,
-notifications and audio buffer; the map lines (plus pits and gates for UDMF maps)
-are read from the WAD.
+Every player runs in its own native ViZDoom process, plays a seeded scripted
+policy for ``--tics`` steps, and records its egocentric screen, pose,
+notifications and audio buffer; map lines (plus UDMF pits and gates) are read
+from the WAD.
 
 Output:
-* ``--out snapshot.pkl``: one pickle (same layout as the original script);
-* ``--out DIR``: ``DIR/snapshot.pkl`` plus files a multimodal agent can read:
-  ``summary.json`` (poses, notifications, objects, audio peaks), ``player<i>.png``,
-  ``player<i>_audio.wav`` (if the scenario has audio) and ``topdown.png``.
+* ``--out snapshot.pkl``: raw snapshot pickle;
+* ``--out DIR``: ``DIR/snapshot.pkl`` plus agent-readable exports:
+  ``overview.png`` (top-down map + all player POVs in one figure),
+  ``summary.json`` (poses, health, dead status, notifications, objects, audio peaks),
+  ``player<i>.png``, ``player<i>_audio.wav`` (if audio is enabled in the cfg) and
+  ``topdown.png``.
 
 Usage:
-    python capture_multiagent_scenario.py scenarios/simple_tag.cfg --agents 4 --tics 40 --out /tmp/tag
+    python capture_multiagent_scenario.py scenarios/my_scenario.cfg --agents 4 --tics 40 --out /tmp/snapshot
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import multiprocessing as mp
 import os
 import pickle
@@ -33,6 +34,7 @@ import queue as queue_module
 import re
 import signal
 import struct
+import subprocess
 import sys
 import time
 import wave
@@ -95,30 +97,50 @@ def scripted_action(n_buttons, rng):
     return (rng.random(n_buttons) < 0.3).astype(float).tolist()
 
 
-def player(idx, args, queue):
-    # own process group, so the parent can stop the engine processes this player starts
-    os.setpgrp()
-    import vizdoom as vzd
-    from vizdoom.pettingzoo_wrapper.base_env_common import configure_doom_game
+def resolve_resolution(vzd, resolution: str):
+    key = resolution.upper()
+    if not key.startswith("RES_"):
+        key = f"RES_{key}"
+    if not hasattr(vzd.ScreenResolution, key):
+        raise ValueError(f"unsupported screen resolution {resolution!r}")
+    return getattr(vzd.ScreenResolution, key)
 
-    game = configure_doom_game(
-        config_path=str(args.cfg),
-        resolution=args.resolution,
-        ticrate=vzd.DEFAULT_TICRATE,
-        async_mode=False,
-        timeout=None,
-        seed=args.seed,
-        is_host=idx == 0,
-        num_agents=args.agents,
-        host_address="127.0.0.1",
-        port=args.port,
-        netmode=0,
-        agent_idx=idx,
-    )
+
+def configure_doom_game(vzd, idx: int, args):
+    game = vzd.DoomGame()
+    game.load_config(str(args.cfg))
+    game.set_window_visible(False)
+    game.set_screen_resolution(resolve_resolution(vzd, args.resolution))
+    game.set_ticrate(vzd.DEFAULT_TICRATE)
+    game.set_mode(vzd.Mode.PLAYER)
+    game.set_seed(int(args.seed))
+    if args.agents > 1:
+        if idx == 0:
+            game.add_game_args(
+                f"-host {args.agents} -port {args.port} -netmode 0 "
+                "+timelimit 0 +sv_noautoaim 1 +sv_nocrouch 1 +sv_nofreelook 1 "
+                "+viz_connect_timeout 60"
+            )
+        else:
+            game.add_game_args(
+                f"-join 127.0.0.1:{args.port} -netmode 0 +viz_connect_timeout 60"
+            )
+        game.add_game_args(f"+name Player{idx}")
+    return game
+
+
+def player(idx, args, queue):
+    # own process group on POSIX, so the parent can stop the engine processes this player starts
+    if hasattr(os, "setpgrp"):
+        os.setpgrp()
+    import vizdoom as vzd
+
+    game = configure_doom_game(vzd, idx, args)
     for var in (
         vzd.GameVariable.POSITION_X,
         vzd.GameVariable.POSITION_Y,
         vzd.GameVariable.ANGLE,
+        vzd.GameVariable.HEALTH,
     ):
         game.add_available_game_variable(var)
     game.set_objects_info_enabled(True)
@@ -148,6 +170,8 @@ def player(idx, args, queue):
                     game.get_game_variable(vzd.GameVariable.POSITION_Y),
                 ),
                 "angle": game.get_game_variable(vzd.GameVariable.ANGLE),
+                "health": float(game.get_game_variable(vzd.GameVariable.HEALTH)),
+                "dead": bool(game.is_player_dead()),
                 "notifications": state.notifications_buffer,
                 "audio": (
                     None if state.audio_buffer is None else state.audio_buffer.copy()
@@ -157,6 +181,8 @@ def player(idx, args, queue):
                 ],
             }
         )
+    if not frames:
+        raise RuntimeError(f"player {idx}: episode ended before any frame was captured")
     out = dict(frames[-1], idx=idx, frames=frames, audio_rate=rate)
     queue.put(out)
     # no game.close(): in a netgame it can block holding the GIL before the
@@ -259,16 +285,45 @@ def map_geometry(wad: Path):
     return {"lines": []}
 
 
+def _draw_topdown(ax, snapshot: dict) -> None:
+    for x1, y1, x2, y2, blocking in snapshot["lines"]:
+        ax.plot([x1, x2], [y1, y2], color="black" if blocking else "0.7", lw=1)
+    for pit in snapshot.get("pits", []):
+        ax.fill(*zip(*pit), color="tab:red", alpha=0.3)
+    for x1, y1, x2, y2 in snapshot.get("gates", []):
+        ax.plot([x1, x2], [y1, y2], color="tab:orange", ls="--")
+    for snap in snapshot["players"]:
+        (x, y), angle = snap["pos"], np.deg2rad(snap["angle"])
+        dead = bool(snap.get("dead"))
+        ax.plot(x, y, "x" if dead else "o", ms=8, color="crimson" if dead else None)
+        ax.arrow(x, y, 48 * np.cos(angle), 48 * np.sin(angle), width=4)
+        label = f"P{snap['idx']} (DEAD)" if dead else f"P{snap['idx']}"
+        ax.annotate(
+            label,
+            (x, y),
+            textcoords="offset points",
+            xytext=(6, 6),
+            color="crimson" if dead else "black",
+        )
+    ax.set_aspect("equal")
+    steps = len(snapshot["players"][0]["frames"])
+    ax.set_title(f"{snapshot['scenario']}: player poses after {steps} steps")
+
+
 def write_exports(out_dir: Path, snapshot: dict) -> list[str]:
     """Agent-readable files next to the pickle; returns notes about skipped outputs."""
     notes = []
     summary = {"scenario": snapshot["scenario"], "wad": snapshot["wad"], "players": []}
     for snap in snapshot["players"]:
         idx = snap["idx"]
+        dead_steps = sum(1 for f in snap["frames"] if f.get("dead"))
         entry = {
             "idx": idx,
             "pos": [round(float(v), 1) for v in snap["pos"]],
             "angle": round(float(snap["angle"]), 1),
+            "health": round(float(snap.get("health", 0.0)), 1),
+            "dead": bool(snap.get("dead", False)),
+            "dead_steps": dead_steps,
             "notifications": snap["notifications"],
             "objects": [
                 (name, round(float(x)), round(float(y)))
@@ -312,26 +367,43 @@ def write_exports(out_dir: Path, snapshot: dict) -> list[str]:
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 6))
-        for x1, y1, x2, y2, blocking in snapshot["lines"]:
-            ax.plot([x1, x2], [y1, y2], color="black" if blocking else "0.7", lw=1)
-        for pit in snapshot.get("pits", []):
-            ax.fill(*zip(*pit), color="tab:red", alpha=0.3)
-        for x1, y1, x2, y2 in snapshot.get("gates", []):
-            ax.plot([x1, x2], [y1, y2], color="tab:orange", ls="--")
-        for snap in snapshot["players"]:
-            (x, y), angle = snap["pos"], np.deg2rad(snap["angle"])
-            ax.plot(x, y, "o", ms=8)
-            ax.arrow(x, y, 48 * np.cos(angle), 48 * np.sin(angle), width=4)
-            ax.annotate(
-                f"P{snap['idx']}", (x, y), textcoords="offset points", xytext=(6, 6)
-            )
-        ax.set_aspect("equal")
-        steps = len(snapshot["players"][0]["frames"])
-        ax.set_title(f"{snapshot['scenario']}: player poses after {steps} steps")
+        _draw_topdown(ax, snapshot)
         fig.savefig(out_dir / "topdown.png", dpi=120, bbox_inches="tight")
         plt.close(fig)
+
+        players = snapshot["players"]
+        n_players = len(players)
+        cols = (
+            1
+            if n_players == 1
+            else (2 if n_players <= 4 else math.ceil(math.sqrt(n_players)))
+        )
+        rows = math.ceil(n_players / cols)
+        fig = plt.figure(figsize=(6 + 2.6 * cols, max(5.5, 2.3 * rows)), dpi=120)
+        gs = fig.add_gridspec(
+            rows,
+            cols + 2,
+            width_ratios=[1.3, 1.3] + [1.0] * cols,
+            wspace=0.14,
+            hspace=0.28,
+        )
+        ax_map = fig.add_subplot(gs[:, :2])
+        _draw_topdown(ax_map, snapshot)
+        for slot in range(rows * cols):
+            ax_pov = fig.add_subplot(gs[slot // cols, 2 + (slot % cols)])
+            ax_pov.axis("off")
+            if slot >= n_players:
+                continue
+            snap = players[slot]
+            ax_pov.imshow(np.asarray(snap["screen"], dtype=np.uint8))
+            dead = bool(snap.get("dead"))
+            hp = round(float(snap.get("health", 0.0)))
+            title = f"P{snap['idx']} DEAD" if dead else f"P{snap['idx']} (HP {hp})"
+            ax_pov.set_title(title, fontsize=9, color="crimson" if dead else "black")
+        fig.savefig(out_dir / "overview.png", bbox_inches="tight")
+        plt.close(fig)
     except ImportError:
-        notes.append("matplotlib not installed: topdown.png skipped")
+        notes.append("matplotlib not installed: topdown.png and overview.png skipped")
     return notes
 
 
@@ -361,9 +433,19 @@ def stop_players(procs):
     the parent's stdout open, so a shell pipe on this script would never close.
     """
     for p in procs:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
+        if p.pid is None:
+            continue
+        if sys.platform != "win32" and hasattr(os, "killpg"):
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                p.kill()
+        else:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                capture_output=True,
+                check=False,
+            )
             p.kill()
     for p in procs:
         p.join(timeout=5)
@@ -447,7 +529,10 @@ def main():
         (args.out / "snapshot.pkl").write_bytes(pickle.dumps(snapshot))
         for note in write_exports(args.out, snapshot):
             print(f"note: {note}")
-        written = f"{args.out}/ (snapshot.pkl, summary.json, player*.png, topdown.png)"
+        written = (
+            f"{args.out}/ (overview.png, snapshot.pkl, summary.json, "
+            "player*.png, topdown.png)"
+        )
     poses = ", ".join(
         f"P{s['idx']}@({s['pos'][0]:.0f},{s['pos'][1]:.0f})" for s in snaps
     )

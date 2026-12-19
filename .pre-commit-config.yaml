@@ -1,7 +1,8 @@
 # See https://pre-commit.com for more information
 # See https://pre-commit.com/hooks.html for more hooks
 
-exclude: src/
+# Excludes engine sources but not the vendored DoomGen2/src/ Python package.
+exclude: (?<!DoomGen2/)src/
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.4.0
@@ -29,6 +30,7 @@ repos:
         exclude: >
             (?x)^(
                 .*\.svg|
+                skills/vizdoom-scenario-design/DoomGen2/.*|
                 skills/vizdoom-scenario-design/references/(acs_functions|acs_unsupported|line_specials|actor_classes)\.md
             )$
         args:
@@ -37,26 +39,38 @@ repos:
     rev: 25.11.0
     hooks:
       - id: black
+        exclude: ^skills/vizdoom-scenario-design/DoomGen2/
   - repo: https://github.com/PyCQA/flake8
     rev: 7.3.0
     hooks:
       - id: flake8
+        exclude: ^skills/vizdoom-scenario-design/DoomGen2/
         args:
           - --ignore=E203,E231,W503,E741
           - --max-complexity=30
           - --max-line-length=456
           - --show-source
           - --statistics
+      # Vendored DoomGen2 keeps upstream formatting; only real errors are checked.
+      - id: flake8
+        alias: flake8-doomgen2
+        name: flake8 (DoomGen2, errors only)
+        files: ^skills/vizdoom-scenario-design/DoomGen2/
+        args:
+          - --select=F,E9
+          - --per-file-ignores=skills/vizdoom-scenario-design/DoomGen2/src/doomgen/utils/__init__.py:F401,F403
+          - --show-source
   - repo: https://github.com/asottile/pyupgrade
     rev: v3.21.2
     hooks:
       - id: pyupgrade
-        exclude: src
+        exclude: (src|^skills/vizdoom-scenario-design/DoomGen2/)
         args: ["--py39-plus"]
   - repo: https://github.com/PyCQA/isort
     rev: 5.12.0
     hooks:
       - id: isort
+        exclude: ^skills/vizdoom-scenario-design/DoomGen2/
 
   # - repo: https://github.com/pycqa/pydocstyle
   #   rev: 6.1.1
