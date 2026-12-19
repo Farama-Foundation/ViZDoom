@@ -32,7 +32,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
       fail-fast: false
 
     steps:
@@ -47,7 +47,7 @@ jobs:
           uname -p
 
       - name: Build manylinux x86_64 wheels
-        if: matrix.os == 'ubuntu-24.04'
+        if: matrix.os == 'ubuntu-latest'
         uses: pypa/cibuildwheel@v4.3.5
         env:
           # Configure cibuildwheel to build native archs, and some emulated ones
@@ -63,7 +63,7 @@ jobs:
           CIBW_BUILD_VERBOSITY: 1
 
       - name: Build macOS Apple Silicon wheels
-        if: matrix.os == 'macos-15'
+        if: matrix.os == 'macos-latest'
         uses: pypa/cibuildwheel@v4.3.5
         env:
           CIBW_ARCHS_MACOS: arm64
@@ -86,7 +86,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-26.04, ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-15]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
         python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
       fail-fast: false
 
@@ -122,14 +122,14 @@ jobs:
         run: sudo apt install -y libopenal-dev
 
       - name: Install macOS Apple Silicon wheel on ${{ matrix.os }}
-        if: matrix.os == 'macos-15' || matrix.os == 'macos-26'
+        if: matrix.os == 'macos-latest'
         run: |
           export PYTHON_VERSION=$(python -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')")
           export WHEEL=$(ls dist/vizdoom*cp${PYTHON_VERSION}*macosx*arm64.whl)
           python -m pip install ${WHEEL}[test]
 
       - name: Install manylinux wheel on ${{ matrix.os }}
-        if: matrix.os == 'ubuntu-26.04' || matrix.os == 'ubuntu-24.04'
+        if: matrix.os == 'ubuntu-latest'
         run: |
           export PYTHON_VERSION=$(python -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')")
           export WHEEL=$(ls dist/vizdoom*cp${PYTHON_VERSION}*manylinux*x86_64.whl)
