@@ -93,6 +93,9 @@ $SKILL/DoomGen2/acc/acc -i $SKILL/DoomGen2/acc my_scenario.acs my_scenario.o  # 
 make -j                                                                      # copy scenarios/ into the package
 ```
 
+The bundled `acc` runs on macOS (`acc/acc`) and Windows (`acc/acc.exe`). On Linux, build it
+from the pinned tag in `DoomGen2/PROVENANCE.md` and call `acc` from `PATH` instead.
+
 ### 5. Probe in the engine (agent)
 
 ```sh

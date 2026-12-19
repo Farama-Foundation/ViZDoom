@@ -2,6 +2,8 @@
 # examples, deterministic static checks, native netgame validation, snapshot
 # capture, playtest launcher, reference-pack freshness and doc path integrity.
 
+import functools
+import hashlib
 import importlib
 import json
 import os
@@ -36,13 +38,19 @@ def _has_doomgen_deps() -> bool:
     return True
 
 
+@functools.cache
 def _acc_runs() -> bool:
-    acc = _resolve_acc()
+    if not _has_doomgen_deps():
+        return False
+    try:
+        acc = _resolve_acc()
+    except ImportError:
+        return False
     if acc is None:
         return False
     try:
         subprocess.run([acc], capture_output=True, timeout=10)
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return False
     return True
 
@@ -93,12 +101,21 @@ def probes(skill_modules, tmp_path_factory):
 @requires_doomgen
 def test_doomgen2_suite():
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--tb=short",
+            "-p",
+            "no:cacheprovider",
+            "tests",
+        ],
         cwd=DOOMGEN,
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @requires_doomgen
@@ -474,6 +491,35 @@ def test_vendored_licenses_and_attribution():
         SKILL / "references" / "tooling.md",
     ):
         assert "https://github.com/TTomilin/COMRAD" in doc.read_text(), doc
+
+
+def test_vendored_binaries_match_provenance():
+    """Every bundled executable is listed in PROVENANCE.md with its current SHA-256 and a pinned commit."""
+    text = (DOOMGEN / "PROVENANCE.md").read_text()
+    rows = re.findall(r"^\| `([^`]+)` \|.*\| `([0-9a-f]{64})` \|$", text, re.MULTILINE)
+    listed = dict(rows)
+    bundled = {
+        p.relative_to(DOOMGEN).as_posix()
+        for tool in ("acc", "zdbsp")
+        for p in (DOOMGEN / tool).iterdir()
+        if p.suffix in ("", ".exe") and p.name.startswith(tool)
+    }
+    assert bundled and set(listed) == bundled, (sorted(listed), sorted(bundled))
+    for rel, digest in listed.items():
+        actual = hashlib.sha256((DOOMGEN / rel).read_bytes()).hexdigest()
+        assert actual == digest, f"{rel} changed; update PROVENANCE.md"
+    workflow = (
+        REPO_ROOT / ".github" / "workflows" / "test-scenario-skill.yml"
+    ).read_text()
+    for tool in ("ACC", "ZDBSP"):
+        pin = re.search(
+            rf"^\s*{tool}_COMMIT: ([0-9a-f]{{40}})$", workflow, re.MULTILINE
+        )
+        row = re.search(
+            rf"^\| `{tool.lower()}/{tool.lower()}` \|.*$", text, re.MULTILINE
+        )
+        assert pin and row, f"missing {tool} pin or provenance row"
+        assert pin.group(1) in row.group(0), f"{tool} pin differs: CI vs PROVENANCE.md"
 
 
 def test_jsonable_action_accepts_vectors_and_scalars(skill_modules):

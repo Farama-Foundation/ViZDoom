@@ -41,6 +41,9 @@ with `acc`, and replace the `BEHAVIOR` and `SCRIPTS` lumps.
 $SKILL/DoomGen2/acc/acc -i $SKILL/DoomGen2/acc my_scenario.acs my_scenario.o   # -i: directory with zcommon.acs
 ```
 
+Use `acc/acc.exe` on Windows. No Linux binary is bundled: build ACC from the pinned tag in
+`DoomGen2/PROVENANCE.md` and use `acc` from `PATH` (keep `-i $SKILL/DoomGen2/acc`).
+
 The output object is the `BEHAVIOR` lump. Start scripts with `#include "zcommon.acs"`.
 A clean compile proves only that ACC knows the names: ACC 1.60 also declares GZDoom,
 Zandronum, Eternity and ZDaemon functions that ViZDoom does not run. Check every call
