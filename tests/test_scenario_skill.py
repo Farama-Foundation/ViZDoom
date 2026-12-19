@@ -7,10 +7,11 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -473,3 +474,115 @@ def test_vendored_licenses_and_attribution():
         SKILL / "references" / "tooling.md",
     ):
         assert "https://github.com/TTomilin/COMRAD" in doc.read_text(), doc
+
+
+def test_jsonable_action_accepts_vectors_and_scalars(skill_modules):
+    vs, _ = skill_modules
+    np = pytest.importorskip("numpy")
+    assert vs._jsonable_action(np.array([1, 0, 1])) == [1.0, 0.0, 1.0]
+    assert vs._jsonable_action((0, 1)) == [0.0, 1.0]
+    assert vs._jsonable_action(np.float32(0)) == 0.0
+    json.dumps(vs._jsonable_action(np.zeros(3, dtype=np.int64)))
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_netgame_close_never_raises(skill_modules, platform):
+    """Shutdown must not mask the caller's error, even if the worker cannot be reaped."""
+    vs, _ = skill_modules
+    env = vs.NetgameEnv.__new__(vs.NetgameEnv)
+    proc = MagicMock()
+    proc.pid = 999999
+    proc.wait.side_effect = subprocess.TimeoutExpired("worker", 5)
+    env.proc = proc
+    timeout = subprocess.TimeoutExpired("taskkill", 5)
+    with patch.object(vs.sys, "platform", platform), patch.object(
+        vs.signal, "SIGKILL", 9, create=True
+    ), patch.object(
+        vs.os, "killpg", side_effect=OSError("gone"), create=True
+    ) as killpg, patch.object(
+        vs.subprocess, "run", side_effect=timeout
+    ) as run:
+        env.close()
+    assert proc.kill.called and env.proc is None
+    if platform == "win32":
+        assert run.call_args[0][0] == ["taskkill", "/F", "/T", "/PID", "999999"]
+        assert not killpg.called
+    else:
+        killpg.assert_called_once()
+        assert not run.called
+
+
+def test_netgame_close_reaps_session_after_clean_exit(skill_modules):
+    """On POSIX, engine processes left in the worker's session are killed too."""
+    vs, _ = skill_modules
+    env = vs.NetgameEnv.__new__(vs.NetgameEnv)
+    proc = MagicMock()
+    proc.pid = 999999
+    env.proc = proc
+    with patch.object(vs.sys, "platform", "linux"), patch.object(
+        vs.signal, "SIGKILL", 9, create=True
+    ), patch.object(
+        vs.os, "killpg", side_effect=ProcessLookupError(), create=True
+    ) as killpg:
+        env.close()
+    killpg.assert_called_once()
+    assert not proc.kill.called
+
+
+def test_count_maps_ignores_namespaced_lumps(skill_modules):
+    vs, _ = skill_modules
+    binary = [(n, b"") for n in ("THINGS", "LINEDEFS", "SIDEDEFS")]
+    lumps = [
+        ("MAP01", b""),
+        *binary,
+        ("P_START", b""),
+        ("THINGS", b"patch"),
+        ("LINEDEFS", b"patch"),
+        ("P_END", b""),
+        ("MAP02", b""),
+        ("TEXTMAP", b""),
+        ("ENDMAP", b""),
+        ("MY_START", b""),  # a map name, not a namespace marker
+        ("TEXTMAP", b""),
+        ("ENDMAP", b""),
+    ]
+    assert vs.count_maps(lumps) == 3
+    assert vs.count_maps(lumps[:8]) == 1
+
+
+def _wad_bytes(lumps):
+    """Minimal PWAD bytes for ``[(name, data), ...]``."""
+    body, directory, offset = b"", b"", 12
+    for name, data in lumps:
+        directory += struct.pack("<ii8s", offset, len(data), name.encode())
+        body += data
+        offset += len(data)
+    return b"PWAD" + struct.pack("<ii", len(lumps), offset) + body + directory
+
+
+def test_unscoped_scripts_ignored_in_multi_map_wad(skill_modules, tmp_path):
+    """SCRIPTS after MAP02's GL nodes must not be blamed on scriptless MAP01."""
+    vs, _ = skill_modules
+    binary = [
+        (n, b"") for n in ("THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SECTORS")
+    ]
+    lumps = [
+        ("MAP01", b""),
+        *binary,
+        ("MAP02", b""),
+        *binary,
+        ("BEHAVIOR", b"ACS\0" + b"\0" * 12),
+        ("GL_MAP02", b""),
+        ("GL_VERT", b""),
+        ("SCRIPTS", b"script 1 OPEN { Delay(1); }"),
+    ]
+    (tmp_path / "multi.wad").write_bytes(_wad_bytes(lumps))
+    cfg = tmp_path / "multi.cfg"
+    cfg.write_text("doom_scenario_path = multi.wad\ndoom_map = map01\n")
+    fake_vizdoom = type("M", (), {"scenarios_path": str(tmp_path / "pkg")})()
+    with patch.dict(sys.modules, {"vizdoom": fake_vizdoom}):
+        report = vs.Report("multi")
+        vs.static_checks(cfg, report, None)
+    assert vs.count_maps(vs.read_lumps(tmp_path / "multi.wad")) == 2
+    assert not any("without a compiled BEHAVIOR" in f for f in report.failures)
+    assert any("multi-map WAD" in n for n in report.notes)

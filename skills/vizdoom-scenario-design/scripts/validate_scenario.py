@@ -30,14 +30,15 @@ import argparse
 import json
 import math
 import os
+import queue
 import re
-import select
 import signal
 import struct
 import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,6 +57,8 @@ ERROR_PATTERNS = [
 ]
 OPENAL_DIRS = ["/opt/homebrew/opt/openal-soft/lib", "/usr/local/opt/openal-soft/lib"]
 PLAYER_STARTS = [1, 2, 3, 4, 4001, 4002, 4003, 4004]  # editor numbers, players 1-8
+WORKER_CLOSE_GRACE_S = 5  # parent waits this long before killing the worker tree
+WORKER_LINGER_S = 4 * WORKER_CLOSE_GRACE_S
 DEATHMATCH_START = 11
 BINARY_MAP_LUMPS = {
     "THINGS",
@@ -154,20 +157,60 @@ def map_lumps_for(
     """Return the lumps belonging strictly to ``map_name``."""
     names = [n.upper() for n, _ in lumps]
     start = names.index(map_name) + 1
-    out: list[tuple[str, bytes]] = []
-    if start < len(lumps) and names[start] == "TEXTMAP":
-        for name, payload in lumps[start:]:
-            upper = name.upper()
-            out.append((upper, payload))
-            if upper == "ENDMAP":
-                break
-        return out
-    for name, payload in lumps[start:]:
-        upper = name.upper()
-        if upper not in BINARY_MAP_LUMPS:
-            break
-        out.append((upper, payload))
-    return out
+    end = map_lump_end(names, start)
+    return [(n.upper(), data) for n, data in lumps[start:end]]
+
+
+def map_lump_end(names: list[str], start: int) -> int:
+    if start < len(names) and names[start] == "TEXTMAP":
+        while start < len(names) and names[start] != "ENDMAP":
+            start += 1
+        return min(start + 1, len(names))
+    while start < len(names) and names[start] in BINARY_MAP_LUMPS:
+        start += 1
+    return start
+
+
+# Resource namespace markers (ZDoom wiki: Namespace); maps are never inside them.
+NAMESPACE_MARKER = re.compile(
+    r"^(P|PP|P[1-3]|F|FF|F[1-3]|S|SS|TX|HI|C|A|V|VX|T)_(START|END)$"
+)
+
+
+def count_maps(lumps: list[tuple[str, bytes]]) -> int:
+    """Number of map sequences (TEXTMAP, or THINGS followed by LINEDEFS).
+
+    Lumps inside resource namespaces (``P_START``..``P_END`` and friends) are
+    ignored, so a patch that happens to be called THINGS is not a map.
+    """
+    names = [name.upper() for name, _ in lumps]
+    count = 0
+    depth = 0
+    for i, name in enumerate(names):
+        if NAMESPACE_MARKER.match(name) and name.endswith("_START"):
+            depth += 1
+        elif NAMESPACE_MARKER.match(name):
+            depth = max(depth - 1, 0)
+        elif depth == 0 and i > 0:
+            if name == "TEXTMAP" or (
+                name == "THINGS" and names[i + 1 : i + 2] == ["LINEDEFS"]
+            ):
+                count += 1
+    return count
+
+
+def standalone_scripts(lumps: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
+    names = [name.upper() for name, _ in lumps]
+    sources = []
+    i = 0
+    while i < len(names):
+        if names[i] in ("TEXTMAP", "THINGS", "LINEDEFS"):
+            i = map_lump_end(names, i)
+            continue
+        if names[i] == "SCRIPTS":
+            sources.append(lumps[i])
+        i += 1
+    return sources
 
 
 def strip_comments(text: str) -> str:
@@ -555,16 +598,15 @@ def static_checks(
     known_lower = {k.lower() for k in table_names(REFERENCES / "actor_classes.md")}
     check_decorate(lumps, known_lower, report)
 
-    sources = [
-        ("SCRIPTS", map_data["SCRIPTS"].decode("latin-1").rstrip("\x00"))
-        for _ in ([1] if "SCRIPTS" in map_data else [])
-    ]
-    if not sources:
-        sources = [
-            (n, d.decode("latin-1").rstrip("\x00"))
-            for n, d in lumps
-            if n.upper() == "SCRIPTS"
-        ]
+    scripts = [(n, data) for n, data in scoped if n == "SCRIPTS"]
+    if not scripts:
+        scripts = standalone_scripts(lumps)
+        if scripts and count_maps(lumps) > 1:
+            report.notes.append(
+                "multi-map WAD: SCRIPTS lump outside this map ignored; pass --acs to check it"
+            )
+            scripts = []
+    sources = [(name, data.decode("latin-1").rstrip("\x00")) for name, data in scripts]
     if acs_file is not None:
         sources.append((str(acs_file), acs_file.read_text(errors="replace")))
     has_nonempty_scripts = any(src.strip() for _, src in sources)
@@ -784,6 +826,7 @@ def netgame_worker(config_json: str) -> None:
         ipc_out.flush()
 
     def peer(idx: int) -> None:
+        game = None
         try:
             game = vzd.DoomGame()
             game.load_config(cfg["cfg"])
@@ -826,7 +869,8 @@ def netgame_worker(config_json: str) -> None:
                         step_barrier.wait(timeout=timeout)
                     state["replies"][idx] = {"info": _read_game_info(game)}
                 elif cmd == "step":
-                    game.set_action(buttons)
+                    action = state["actions"][idx]
+                    game.set_action(buttons if action == 0 else action)
                     for tic in range(skip):
                         game.advance_action(1, tic == skip - 1)
                         step_barrier.wait(timeout=timeout)
@@ -844,6 +888,12 @@ def netgame_worker(config_json: str) -> None:
             step_barrier.abort()
             cmd_ready.abort()
             cmd_done.abort()
+        finally:
+            if game is not None:
+                try:
+                    game.close()
+                except Exception:
+                    pass  # Keep the first error; a failing close adds nothing.
 
     threads = [
         threading.Thread(target=peer, args=(i,), daemon=True) for i in range(players)
@@ -858,19 +908,35 @@ def netgame_worker(config_json: str) -> None:
             return
         send({"ok": True})
         for raw in sys.stdin:
-            cmd = json.loads(raw)["cmd"]
+            request = json.loads(raw)
+            cmd = request["cmd"]
+            state["actions"] = request.get("actions")
             state["cmd"] = cmd
-            cmd_ready.wait(timeout=timeout)
             if cmd == "close":
                 break
+            cmd_ready.wait(timeout=timeout)
             cmd_done.wait(timeout=timeout)
             if state["error"]:
                 send({"error": state["error"]})
                 break
             send({"replies": state["replies"]})
-    except (threading.BrokenBarrierError, Exception) as exc:
+        state["cmd"] = "close"
+        cmd_ready.wait(timeout=timeout)
+    except Exception as exc:
+        cmd_ready.abort()
         send({"error": state["error"] or f"{type(exc).__name__}: {exc}"})
-    time.sleep(60)
+    finally:
+        for thread in threads:
+            thread.join(timeout=timeout)
+        ipc_out.close()
+        if any(thread.is_alive() for thread in threads):
+            print(
+                "netgame worker: peers did not shut down", file=sys.stderr, flush=True
+            )
+            linger = max(timeout, WORKER_LINGER_S)
+            for thread in threads:
+                thread.join(timeout=linger)
+            os._exit(1)
 
 
 class NetgameEnv:
@@ -911,6 +977,7 @@ class NetgameEnv:
                 "stdout": subprocess.PIPE,
                 "stderr": subprocess.PIPE,
                 "text": True,
+                "errors": "replace",
                 "env": openal_env(),
             }
             if sys.platform != "win32":
@@ -928,37 +995,60 @@ class NetgameEnv:
                 ],
                 **popen_kwargs,
             )
-            init_msg = self._readline()
-            if "error" in init_msg:
-                raise RuntimeError(init_msg["error"])
+            self._start_readers()
+            self._readline()
         except Exception:
             self.close()
             raise
 
-    def _readline(self) -> dict:
-        assert self.proc is not None and self.proc.stdout is not None
-        if sys.platform != "win32":
-            ready, _, _ = select.select([self.proc.stdout], [], [], self.timeout)
-            if not ready:
-                raise TimeoutError(
-                    f"netgame worker timed out after {self.timeout:.0f} s"
-                )
-        line = self.proc.stdout.readline()
-        if not line:
-            err = self.proc.stderr.read() if self.proc.stderr else ""
-            raise RuntimeError(
-                f"netgame worker exited unexpectedly: {err.strip()[-400:]}"
-            )
-        return json.loads(line)
+    def _start_readers(self) -> None:
+        assert self.proc and self.proc.stdout and self.proc.stderr
+        stdout, stderr = self.proc.stdout, self.proc.stderr
+        self._lines: queue.Queue[str] = queue.Queue()
+        self._stderr: deque[str] = deque(maxlen=200)
 
-    def _rpc(self, cmd: str) -> list[dict]:
-        assert self.proc is not None and self.proc.stdin is not None
-        self.proc.stdin.write(json.dumps({"cmd": cmd}) + "\n")
-        self.proc.stdin.flush()
-        reply = self._readline()
+        def read_stdout() -> None:
+            with stdout:
+                try:
+                    for line in stdout:
+                        self._lines.put(line)
+                finally:
+                    self._lines.put("")
+
+        def read_stderr() -> None:
+            with stderr:
+                self._stderr.extend(stderr)
+
+        self._stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+        self._stderr_thread.start()
+        threading.Thread(target=read_stdout, daemon=True).start()
+
+    def _diagnostic(self, message: str) -> str:
+        tail = "".join(self._stderr.copy()).strip()
+        return f"{message}\n{tail}" if tail else message
+
+    def _readline(self) -> dict:
+        try:
+            line = self._lines.get(timeout=self.timeout)
+        except queue.Empty:
+            message = f"netgame worker timed out after {self.timeout:.0f} s"
+            raise TimeoutError(self._diagnostic(message)) from None
+        if not line:
+            self._stderr_thread.join(timeout=0.1)
+            raise RuntimeError(self._diagnostic("netgame worker exited unexpectedly"))
+        reply = json.loads(line)
         if "error" in reply:
-            raise RuntimeError(reply["error"])
-        return reply["replies"]
+            raise RuntimeError(self._diagnostic(reply["error"]))
+        return reply
+
+    def _rpc(self, cmd: str, **payload) -> list[dict]:
+        assert self.proc is not None and self.proc.stdin is not None
+        try:
+            self.proc.stdin.write(json.dumps({"cmd": cmd, **payload}) + "\n")
+            self.proc.stdin.flush()
+        except OSError as exc:
+            raise RuntimeError(self._diagnostic(str(exc))) from exc
+        return self._readline()["replies"]
 
     def reset(self, seed: int | None = None):
         replies = self._rpc("reset")
@@ -967,38 +1057,64 @@ class NetgameEnv:
         }
 
     def step(self, actions: dict):
-        replies = self._rpc("step")
+        """Apply one button vector per agent, with scalar zero for idle steps.
+
+        Vectors may be lists, tuples or NumPy arrays; the engine pads or
+        truncates them to the number of available buttons.
+        """
+        replies = self._rpc(
+            "step", actions=[_jsonable_action(actions[a]) for a in self.agents]
+        )
         term = {agent: reply["term"] for agent, reply in zip(self.agents, replies)}
         trunc = {agent: reply["trunc"] for agent, reply in zip(self.agents, replies)}
         infos = {agent: reply["info"] for agent, reply in zip(self.agents, replies)}
         return None, None, term, trunc, infos
 
     def close(self) -> None:
-        if self.proc is None:
+        proc = self.proc
+        if proc is None:
+            return
+        self.proc = None
+        if proc.stdin:
+            try:
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+        try:
+            proc.wait(timeout=WORKER_CLOSE_GRACE_S)
+            exited = True
+        except subprocess.TimeoutExpired:
+            exited = False
+        if exited and sys.platform == "win32":
             return
         try:
-            if self.proc.stdin:
-                self.proc.stdin.write('{"cmd":"close"}\n')
-                self.proc.stdin.flush()
-        except OSError:
-            pass
-        try:
             if sys.platform != "win32":
-                os.killpg(self.proc.pid, signal.SIGKILL)
+                os.killpg(proc.pid, signal.SIGKILL)
             else:
                 subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                     capture_output=True,
                     check=False,
+                    timeout=5,
                 )
-                self.proc.kill()
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             pass
+        if exited:
+            return
         try:
-            self.proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
             pass
-        self.proc = None
+
+
+def _jsonable_action(action):
+    """Convert a scalar or button vector (list, tuple, ndarray) to JSON-safe numbers."""
+    if hasattr(action, "tolist"):
+        action = action.tolist()
+    if isinstance(action, (list, tuple)):
+        return [float(v) for v in action]
+    return float(action)
 
 
 def contract_probe(
