@@ -156,7 +156,7 @@ def map_lumps_for(
 ) -> list[tuple[str, bytes]]:
     """Return the lumps belonging strictly to ``map_name``."""
     names = [n.upper() for n, _ in lumps]
-    start = names.index(map_name) + 1
+    start = next(i for i in top_level_indices(names) if names[i] == map_name) + 1
     end = map_lump_end(names, start)
     return [(n.upper(), data) for n, data in lumps[start:end]]
 
@@ -177,39 +177,48 @@ NAMESPACE_MARKER = re.compile(
 )
 
 
-def count_maps(lumps: list[tuple[str, bytes]]) -> int:
-    """Number of map sequences (TEXTMAP, or THINGS followed by LINEDEFS).
+def top_level_indices(names: list[str]) -> list[int]:
+    """Indices of lumps outside resource namespaces (``P_START``..``P_END`` and friends).
 
-    Lumps inside resource namespaces (``P_START``..``P_END`` and friends) are
-    ignored, so a patch that happens to be called THINGS is not a map.
+    Every map and ACS lookup goes through this, so a patch that happens to be
+    called THINGS, TEXTMAP or SCRIPTS is never mistaken for map data.
     """
-    names = [name.upper() for name, _ in lumps]
-    count = 0
+    indices = []
     depth = 0
     for i, name in enumerate(names):
-        if NAMESPACE_MARKER.match(name) and name.endswith("_START"):
-            depth += 1
-        elif NAMESPACE_MARKER.match(name):
-            depth = max(depth - 1, 0)
-        elif depth == 0 and i > 0:
-            if name == "TEXTMAP" or (
-                name == "THINGS" and names[i + 1 : i + 2] == ["LINEDEFS"]
-            ):
-                count += 1
-    return count
+        marker = NAMESPACE_MARKER.match(name)
+        if marker:
+            depth = depth + 1 if marker.group(2) == "START" else max(depth - 1, 0)
+        elif depth == 0:
+            indices.append(i)
+    return indices
+
+
+def count_maps(lumps: list[tuple[str, bytes]]) -> int:
+    """Number of map sequences (TEXTMAP, or THINGS followed by LINEDEFS)."""
+    names = [name.upper() for name, _ in lumps]
+    return sum(
+        1
+        for i in top_level_indices(names)
+        if i > 0
+        and (
+            names[i] == "TEXTMAP"
+            or (names[i] == "THINGS" and names[i + 1 : i + 2] == ["LINEDEFS"])
+        )
+    )
 
 
 def standalone_scripts(lumps: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
     names = [name.upper() for name, _ in lumps]
     sources = []
-    i = 0
-    while i < len(names):
-        if names[i] in ("TEXTMAP", "THINGS", "LINEDEFS"):
-            i = map_lump_end(names, i)
+    map_end = 0
+    for i in top_level_indices(names):
+        if i < map_end:
             continue
-        if names[i] == "SCRIPTS":
+        if names[i] in ("TEXTMAP", "THINGS", "LINEDEFS"):
+            map_end = map_lump_end(names, i)
+        elif names[i] == "SCRIPTS":
             sources.append(lumps[i])
-        i += 1
     return sources
 
 
@@ -570,7 +579,7 @@ def static_checks(
         )
     map_name = values.get("doommap", "map01").upper()
     if not report.check(
-        map_name in names,
+        map_name in {names[i] for i in top_level_indices(names)},
         f"map {map_name} present",
         f"map {map_name} not in WAD (lumps: {', '.join(names[:12])} ...)",
     ):
