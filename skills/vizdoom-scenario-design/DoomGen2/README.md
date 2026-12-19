@@ -36,18 +36,21 @@ Carry these changes over (or upstream them) when syncing:
 - `ProceduralMapBuilder.build` writes a fresh copy of `map_data` and returns it, so repeated
   builds no longer duplicate geometry; `map_data` itself is never modified. Read generated
   geometry from the return value. `WADWriter.save(path, maps=...)` writes exactly the given maps.
-- `nav_graph` / `pick_spawn_pairs` treat every line between the selected areas that
-  `MapTranslator` writes as impassable (`MapTranslator.blocking_edges`, in the WAD's rounded
-  coordinates) as a wall.
+- `nav_graph` / `pick_spawn_pairs` treat every line around or between the selected areas
+  that `MapTranslator` writes as impassable (`MapTranslator.blocking_edges`, in the WAD's
+  rounded coordinates) as a wall. `NavGraph` keeps these barriers, so `nearest_node` never
+  snaps a point across a wall (it returns `None` instead) and `is_navigable` agrees.
 - `ACSBuilder.compile` never returns stale bytecode and raises instead of returning `None`:
   `FileNotFoundError` when no ACC is found, `RuntimeError` when ACC fails to run or compile.
 - `define_door_logic` honours `close_time`; `define_teleport_logic` turns lines tagged
   `source_tag` into teleporters; `define_spawn_enemies` takes an actor class name such as
   `"DoomImp"` (integers raise `ValueError`).
-- `run_zdbsp` returns `False` on any failure, has a timeout and touches no other files.
+- `run_zdbsp` returns `False` on any failure, has a timeout and touches no other files. It
+  only replaces the WAD if the output still holds every input map with a `NODES` lump.
 - Hexen-format (ACS) maps keep linedef tags (`Line_SetIdentification`); a tagged line that
   also has a special, or empty `behavior=b""`, raises `ValueError`. Doom thing flags are
-  converted to the Hexen layout.
+  converted to the Hexen layout. Linedef tags outside 0-65535 raise `ValueError` in both
+  formats instead of being truncated.
 - The package version in `pyproject.toml` matches `doomgen.__version__` (0.4.0).
 
 ## Quick Start
