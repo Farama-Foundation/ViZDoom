@@ -488,27 +488,34 @@ class ProceduralMapBuilder:
         return polygonal(unary_union([r for r in regions if not r.is_empty]))
 
     def _blocking_walls(self, names):
-        """Impassable lines that `MapTranslator` writes between the selected areas."""
+        """Impassable lines that `MapTranslator` writes inside and on the border of the selected areas.
+
+        Returns `(inner, all_walls)`; either is None when empty. Inner walls
+        separate two selected areas; the rest bound the navigable region.
+        """
         ids = {self._resolve_id(n) for n in self._name_list(names)}
         translator = self._translate(DoomMapData(self.map_data.name))
-        walls = [line for line, a, b in translator.blocking_edges if a in ids and b in ids]
-        return linemerge(walls) if walls else None
+        touching = [(line, a in ids and b in ids) for line, a, b in translator.blocking_edges
+                    if a in ids or b in ids]
+        inner = [line for line, both in touching if both]
+        return (linemerge(inner) if inner else None,
+                linemerge([line for line, _ in touching]) if touching else None)
 
     def nav_graph(self, names, clearance: float = PLAYER_RADIUS, spacing: float = 64,
                   obstacles=()) -> NavGraph:
         """Delaunay + MST navigation graph over relaxed spots in the union of `names`.
 
         `obstacles` (polygons or `ObstacleSpec`) are treated as solid, e.g. every
-        raisable cover block when checking the worst case. Walls between selected
-        areas that are not connected are always treated as solid.
+        raisable cover block when checking the worst case. Every impassable line
+        the WAD will contain around or between the selected areas is solid.
         """
         key = names if isinstance(names, str) else None
         names = self._name_list(names)
         key = key if key is not None else "|".join(map(str, names))
         region = self._navigable_region(names)
-        walls = self._blocking_walls(names)
-        if walls is not None:
-            obstacles = [*obstacles, walls.buffer(0.5, cap_style="flat")]
+        inner, walls = self._blocking_walls(names)
+        if inner is not None:
+            obstacles = [*obstacles, inner.buffer(0.5, cap_style="flat")]
         free = free_space(region, clearance, obstacles)
         spots = relaxed_spots(region, spacing=spacing, clearance=clearance, obstacles=obstacles,
                               rng=stable_rng(self.seed, "nav", key, spacing, clearance))
