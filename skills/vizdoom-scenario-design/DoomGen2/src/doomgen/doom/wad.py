@@ -121,6 +121,10 @@ class WADWriter:
 
             editor.sidedefs.append(Sidedef(**side_kwargs))
 
+        for i, ld in enumerate(map_data.linedefs):
+            if not 0 <= ld.get('tag', 0) <= 0xFFFF:
+                raise ValueError(f"linedef {i}: tag {ld['tag']} is outside the 16-bit range 0-65535")
+
         if use_hexen_format:
             for i, ld in enumerate(map_data.linedefs):
                 action = ld.get('special', 0)
@@ -232,13 +236,15 @@ def run_zdbsp(wad_path: str | Path, zdbsp_path: str = "zdbsp", timeout: float = 
 
     Returns True on success and False if ZDBSP is missing, cannot run, fails
     or times out; failures are reported with ``warnings.warn``. The input WAD
-    is only replaced after a successful run, and ZDBSP writes into a private
-    temporary directory, so no other files are touched.
+    is only replaced by output that still holds every input map with nodes,
+    and ZDBSP writes into a private temporary directory, so no other files are
+    touched.
     """
     wad_path = Path(wad_path)
     resolved = shutil.which(zdbsp_path)
     if resolved is None:
         return False
+    input_maps = _wad_maps(wad_path) or {}
 
     try:
         staging = tempfile.TemporaryDirectory(dir=wad_path.parent, prefix=".zdbsp-")
@@ -252,6 +258,7 @@ def run_zdbsp(wad_path: str | Path, zdbsp_path: str = "zdbsp", timeout: float = 
                 [resolved, "-o", str(tmp_path), str(wad_path)],
                 capture_output=True,
                 text=True,
+                errors="replace",
                 check=True,
                 timeout=timeout,
             )
@@ -265,8 +272,14 @@ def run_zdbsp(wad_path: str | Path, zdbsp_path: str = "zdbsp", timeout: float = 
         except OSError as exc:
             warnings.warn(f"ZDBSP at '{resolved}' cannot run on this platform: {exc}")
             return False
-        if not _looks_like_wad(tmp_path):
+        output_maps = _wad_maps(tmp_path)
+        if output_maps is None:
             warnings.warn(f"ZDBSP exited successfully but wrote no valid WAD for {wad_path}; keeping the original")
+            return False
+        missing = sorted(m for m in input_maps if "NODES" not in output_maps.get(m, ()))
+        if missing:
+            warnings.warn(f"ZDBSP output for {wad_path} lacks maps or nodes for {', '.join(missing)}; "
+                          "keeping the original")
             return False
         try:
             tmp_path.replace(wad_path)
@@ -276,22 +289,46 @@ def run_zdbsp(wad_path: str | Path, zdbsp_path: str = "zdbsp", timeout: float = 
         return True
 
 
-def _looks_like_wad(path: Path) -> bool:
-    """True if `path` is a WAD whose directory and every lump fit inside the file."""
+_BINARY_MAP_LUMPS = frozenset({
+    "THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS",
+    "NODES", "SECTORS", "REJECT", "BLOCKMAP", "BEHAVIOR", "SCRIPTS",
+})
+
+
+def _wad_lump_names(path: Path) -> list[str] | None:
+    """Lump names of `path`, or None unless its directory and every lump fit inside the file."""
     try:
         data = path.read_bytes()
     except OSError:
-        return False
+        return None
     if len(data) < 12 or data[:4] not in (b"PWAD", b"IWAD"):
-        return False
+        return None
     num_lumps, dir_offset = struct.unpack_from("<ii", data, 4)
     if num_lumps <= 0 or dir_offset < 12 or dir_offset + 16 * num_lumps > len(data):
-        return False
+        return None
+    names = []
     for i in range(num_lumps):
-        offset, size = struct.unpack_from("<ii", data, dir_offset + 16 * i)
+        offset, size, name = struct.unpack_from("<ii8s", data, dir_offset + 16 * i)
         if size < 0 or offset < 0 or (size and offset + size > len(data)):
-            return False
-    return True
+            return None
+        names.append(name.rstrip(b"\0").decode("ascii", "replace").upper())
+    return names
+
+
+def _wad_maps(path: Path) -> dict[str, set[str]] | None:
+    """Binary-format maps in `path` as {marker: lump names}, or None if it is not a valid WAD."""
+    names = _wad_lump_names(path)
+    if names is None:
+        return None
+    maps = {}
+    for i in range(len(names) - 1):
+        if names[i + 1] != "THINGS" or names[i] in _BINARY_MAP_LUMPS:
+            continue
+        end = i + 1
+        while end < len(names) and names[end] in _BINARY_MAP_LUMPS:
+            end += 1
+        maps[names[i]] = set(names[i + 1:end])
+    return maps
 
 
 class DoomMapData:
