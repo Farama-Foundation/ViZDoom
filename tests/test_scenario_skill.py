@@ -182,6 +182,35 @@ def test_validate_scenario_netgame_native(skill_modules, probes):
 
 @requires_doomgen
 @requires_acc
+def test_netgame_env_forwards_each_players_actions(skill_modules, probes):
+    """Each peer runs its own button vector, and close() ends the worker process."""
+    vs, _ = skill_modules
+    tracked = ["POSITION_X", "POSITION_Y", "ANGLE"]
+    env = vs.NetgameEnv(probes / "ok.cfg", 2, 1, _worker_port(8), 0, tracked)
+    proc = env.proc
+    try:
+        _, start = env.reset()
+        end = start
+        for _ in range(10):
+            _, _, _, _, end = env.step({"agent_0": [1, 0], "agent_1": [0, 1]})
+    finally:
+        env.close()
+
+    def moved(agent):
+        dx = end[agent]["POSITION_X"] - start[agent]["POSITION_X"]
+        dy = end[agent]["POSITION_Y"] - start[agent]["POSITION_Y"]
+        return (dx * dx + dy * dy) ** 0.5
+
+    def turned(agent):
+        return (end[agent]["ANGLE"] - start[agent]["ANGLE"]) % 360
+
+    assert moved("agent_0") > 1 and turned("agent_0") == 0, (start, end)
+    assert moved("agent_1") < 1 and turned("agent_1") > 1, (start, end)
+    assert env.proc is None and proc.poll() is not None
+
+
+@requires_doomgen
+@requires_acc
 @pytest.mark.parametrize(
     "script, extra_args, game_args, players",
     [
@@ -622,13 +651,47 @@ def test_unscoped_scripts_ignored_in_multi_map_wad(skill_modules, tmp_path):
         ("GL_VERT", b""),
         ("SCRIPTS", b"script 1 OPEN { Delay(1); }"),
     ]
-    (tmp_path / "multi.wad").write_bytes(_wad_bytes(lumps))
-    cfg = tmp_path / "multi.cfg"
-    cfg.write_text("doom_scenario_path = multi.wad\ndoom_map = map01\n")
-    fake_vizdoom = type("M", (), {"scenarios_path": str(tmp_path / "pkg")})()
-    with patch.dict(sys.modules, {"vizdoom": fake_vizdoom}):
-        report = vs.Report("multi")
-        vs.static_checks(cfg, report, None)
-    assert vs.count_maps(vs.read_lumps(tmp_path / "multi.wad")) == 2
+    report = _static_report(vs, tmp_path, lumps)
+    assert vs.count_maps(vs.read_lumps(tmp_path / "test.wad")) == 2
     assert not any("without a compiled BEHAVIOR" in f for f in report.failures)
     assert any("multi-map WAD" in n for n in report.notes)
+
+
+def _static_report(vs, tmp_path, lumps):
+    (tmp_path / "test.wad").write_bytes(_wad_bytes(lumps))
+    cfg = tmp_path / "test.cfg"
+    cfg.write_text("doom_scenario_path = test.wad\ndoom_map = map01\n")
+    fake_vizdoom = type("M", (), {"scenarios_path": str(tmp_path / "pkg")})()
+    with patch.dict(sys.modules, {"vizdoom": fake_vizdoom}):
+        report = vs.Report("test")
+        vs.static_checks(cfg, report, None)
+    return report
+
+
+@pytest.mark.parametrize(
+    "resources, uncompiled",
+    [
+        ([("P_START", b""), ("SCRIPTS", b"patch"), ("P_END", b"")], False),
+        (
+            [
+                ("P_START", b""),
+                ("TEXTMAP", b"patch"),
+                ("P_END", b""),
+                ("SCRIPTS", b"script 1 OPEN { Delay(1); }"),
+            ],
+            True,
+        ),
+    ],
+    ids=["patch_named_scripts", "patch_named_textmap"],
+)
+def test_acs_scan_ignores_namespaced_lumps(
+    skill_modules, tmp_path, resources, uncompiled
+):
+    """Patches named SCRIPTS or TEXTMAP neither invent nor hide standalone ACS source."""
+    vs, _ = skill_modules
+    binary = [
+        (n, b"") for n in ("THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SECTORS")
+    ]
+    report = _static_report(vs, tmp_path, [("MAP01", b""), *binary, *resources])
+    failed = any("without a compiled BEHAVIOR" in f for f in report.failures)
+    assert failed == uncompiled, report.render()
