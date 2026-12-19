@@ -199,4 +199,4 @@ class TestVoronoiWallsRemoved:
         assert not hasattr(builder, "mesh")
         assert not hasattr(builder, "seeds")
         with pytest.raises(TypeError):
-            ProceduralMapBuilder(num_seeds=100)
+            ProceduralMapBuilder(**{"num_seeds": 100})

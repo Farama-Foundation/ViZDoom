@@ -3,7 +3,7 @@
 import networkx as nx
 import numpy as np
 import pytest
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point
 
 from doomgen.builder import ProceduralMapBuilder
 from doomgen.geometry.shapes import as_polygon, circle, rect
@@ -172,8 +172,6 @@ class TestClearanceSpots:
 
 class TestNavGraph:
     def test_edges_inside_free_space_and_mst_spans(self):
-        import networkx as nx
-        from shapely.geometry import LineString
 
         from doomgen.placement import build_nav_graph, is_navigable
 
@@ -190,7 +188,6 @@ class TestNavGraph:
         assert nav.mst.number_of_nodes() == len(spots)
 
     def test_disconnected_free_space_is_not_navigable(self):
-        from doomgen.placement import build_nav_graph, is_navigable
 
         region = as_polygon(rect(-400, 0, 300, 300)).union(as_polygon(rect(400, 0, 300, 300)))
         free = free_space(region, 16)
@@ -200,7 +197,6 @@ class TestNavGraph:
         assert not is_navigable(nav, required=[(-400, 0), (400, 0)])
 
     def test_pick_pairs_respects_path_distance(self):
-        from doomgen.placement import build_nav_graph, pick_start_goal_pairs
 
         region = as_polygon(rect(0, 0, 1200, 1200)).difference(as_polygon(rect(0, 200, 400, 1000)))
         free = free_space(region, 16)
@@ -225,7 +221,6 @@ class TestNavGraph:
 
 class TestObstacles:
     def test_spacing_containment_and_navigability(self):
-        from doomgen.placement import build_nav_graph, is_navigable, scatter_obstacles
 
         region = as_polygon(rect(0, 0, 2000, 2000))
         specs = scatter_obstacles(region, 20, _rng(), footprint=(96, 96), spacing=64,
@@ -244,7 +239,6 @@ class TestObstacles:
         assert is_navigable(nav)
 
     def test_too_many_obstacles_warns(self, capsys):
-        from doomgen.placement import scatter_obstacles
 
         region = as_polygon(rect(0, 0, 512, 512))
         specs = scatter_obstacles(region, 60, _rng(), footprint=(64, 64), spacing=64)
@@ -252,7 +246,6 @@ class TestObstacles:
         assert "obstacles fit" in capsys.readouterr().out
 
     def test_keep_clear_points(self):
-        from doomgen.placement import scatter_obstacles
 
         region = as_polygon(rect(0, 0, 1500, 1500))
         keep = [(-600, -600), (600, 600)]

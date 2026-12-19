@@ -1,9 +1,8 @@
 """Tests for path utilities."""
 
-import os
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from doomgen.utils.paths import (
     binary_matches_platform,

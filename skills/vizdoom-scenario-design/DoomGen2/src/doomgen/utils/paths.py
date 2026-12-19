@@ -1,4 +1,3 @@
-import os
 import platform
 import shutil
 import struct

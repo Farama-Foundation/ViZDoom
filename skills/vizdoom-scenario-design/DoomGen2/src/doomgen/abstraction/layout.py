@@ -6,7 +6,7 @@ the exact area polygons live in `doomgen.geometry.arrangement.PolygonLayout`.
 
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import List, Dict, Optional, Tuple, Any, Set
+from typing import List, Dict, Optional, Any, Set
 from enum import Enum
 import uuid
 
