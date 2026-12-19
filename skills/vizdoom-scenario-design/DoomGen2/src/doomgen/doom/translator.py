@@ -154,8 +154,7 @@ class MapTranslator:
             flags = 0
             special = 0
             tag = 0
-            is_front_door = False
-            is_back_door = False
+            door_config = None
 
             connection = ridge.get("connection")
 
@@ -213,7 +212,6 @@ class MapTranslator:
                          else:
                              special = 1
 
-                    door_config = None
                     if is_front_door:
                         door_config = config_front
                     elif is_back_door:
@@ -243,19 +241,11 @@ class MapTranslator:
                 if "flags" in connection.properties:
                     flags |= connection.properties["flags"]
 
-            if special > 0 and not args:
-                door_config = None
-                if connection and connection.type == ConnectionType.DOOR:
-                    if is_front_door:
-                        door_config = config_front
-                    elif is_back_door:
-                        door_config = config_back
-
-                if door_config:
-                    if door_config.linedef_args:
-                        args = door_config.linedef_args
-                    if door_config.linedef_flags is not None:
-                        flags |= door_config.linedef_flags
+            if special > 0 and not args and door_config:
+                if door_config.linedef_args:
+                    args = door_config.linedef_args
+                if door_config.linedef_flags is not None:
+                    flags |= door_config.linedef_flags
 
             if flags & LinedefFlags.BLOCKING:
                 self.blocking_edges.append((segment, front_area, back_area))
