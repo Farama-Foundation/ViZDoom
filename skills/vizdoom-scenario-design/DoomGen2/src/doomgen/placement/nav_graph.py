@@ -10,7 +10,6 @@ import numpy as np
 import shapely
 from scipy.spatial import Delaunay, QhullError
 from shapely.geometry import Polygon
-from shapely.prepared import prep
 
 
 @dataclass
@@ -19,24 +18,37 @@ class NavGraph:
     graph: nx.Graph
     mst: nx.Graph
     free: object = field(default_factory=Polygon)
+    barriers: object = None
 
     def nearest_node(self, x: float, y: float) -> Optional[int]:
-        """Closest node that can be reached from (x, y) in a straight line through free space."""
+        """Closest node reachable from (x, y) in a straight line that crosses no barrier.
+
+        Nodes whose line also stays in free space are preferred. Returns None
+        if every nearby node lies behind a barrier.
+        """
         if not self.points:
             return None
         pts = np.asarray(self.points)
-        order = np.argsort(((pts - (x, y)) ** 2).sum(axis=1))
-        tolerant = prep(self.free.buffer(0.5)) if not self.free.is_empty else None
-        for i in order[:16]:
-            if tolerant is None or tolerant.covers(shapely.LineString([(x, y), tuple(pts[i])])):
-                return int(i)
-        return int(order[0])
+        order = np.argsort(((pts - (x, y)) ** 2).sum(axis=1))[:16]
+        lines = shapely.linestrings([[(x, y), pts[i]] for i in order])
+        reachable = ~_blocked(self.barriers, lines)
+        if not self.free.is_empty:
+            inside = reachable & shapely.covers(self.free.buffer(0.5), lines)
+            if inside.any():
+                return int(order[np.argmax(inside)])
+        return int(order[np.argmax(reachable)]) if reachable.any() else None
 
     def path_distance(self, a: int, b: int) -> float:
         try:
             return float(nx.dijkstra_path_length(self.graph, a, b, weight="weight"))
         except nx.NetworkXNoPath:
             return float("inf")
+
+
+def _blocked(barriers, lines) -> np.ndarray:
+    if barriers is None or barriers.is_empty:
+        return np.zeros(len(lines), dtype=bool)
+    return shapely.intersects(barriers, lines)
 
 
 def _candidate_edges(pts: np.ndarray) -> set[tuple[int, int]]:
@@ -73,14 +85,12 @@ def build_nav_graph(free, points: Sequence[Sequence[float]], barriers=None) -> N
     edges = sorted(_candidate_edges(pts))
     if edges and free is not None and not free.is_empty:
         lines = shapely.linestrings([[pts[u], pts[v]] for u, v in edges])
-        inside = shapely.covers(free.buffer(0.5), lines)
-        if barriers is not None and not barriers.is_empty:
-            inside &= ~shapely.intersects(barriers, lines)
+        inside = shapely.covers(free.buffer(0.5), lines) & ~_blocked(barriers, lines)
         for (u, v), ok in zip(edges, inside):
             if ok:
                 graph.add_edge(u, v, weight=float(np.hypot(*(pts[u] - pts[v]))))
     mst = nx.minimum_spanning_tree(graph, weight="weight")
-    return NavGraph(pts_list, graph, mst, free if free is not None else Polygon())
+    return NavGraph(pts_list, graph, mst, free if free is not None else Polygon(), barriers)
 
 
 def is_navigable(nav: NavGraph, required: Iterable[Sequence[float]] = ()) -> bool:
@@ -91,6 +101,8 @@ def is_navigable(nav: NavGraph, required: Iterable[Sequence[float]] = ()) -> boo
     if not required:
         return nx.is_connected(nav.graph)
     nodes = [nav.nearest_node(float(p[0]), float(p[1])) for p in required]
+    if None in nodes:
+        return False
     comp = nx.node_connected_component(nav.graph, nodes[0])
     return all(n in comp for n in nodes)
 
