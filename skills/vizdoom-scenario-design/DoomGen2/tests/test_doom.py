@@ -2,7 +2,10 @@
 Tests for the Doom translator module.
 """
 
+import struct
 import subprocess
+import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -10,6 +13,16 @@ import pytest
 from doomgen.doom.wad import DoomMapData
 from doomgen.doom.things import ThingType, get_thing_radius, EASY_ENEMIES
 from doomgen.doom.tags import TagRegistry
+
+
+def _wad_bytes(lumps) -> bytes:
+    """PWAD bytes for ``[(name, data), ...]``."""
+    body, directory, offset = b"", b"", 12
+    for name, data in lumps:
+        directory += struct.pack("<ii8s", offset, len(data), name.encode())
+        body += data
+        offset += len(data)
+    return b"PWAD" + struct.pack("<ii", len(lumps), offset) + body + directory
 
 
 def _fake_acc(payload: bytes):
@@ -524,6 +537,39 @@ class TestProceduralMapBuilderZDBSP:
                 assert run_zdbsp(wad, zdbsp_path="/fake/zdbsp") is False
         assert wad.read_bytes() == original
 
+    @pytest.mark.parametrize("payload, accepted", [
+        (_wad_bytes([("LUMP", b"x")]), False),
+        (_wad_bytes([("MAP01", b""), ("THINGS", b""), ("LINEDEFS", b"")]), False),
+        (_wad_bytes([("MAP01", b""), ("THINGS", b""), ("LINEDEFS", b""), ("NODES", b"n")]), True),
+    ], ids=["map_dropped", "no_nodes", "map_with_nodes"])
+    def test_run_zdbsp_output_must_keep_every_map_with_nodes(self, tmp_path, payload, accepted):
+        from unittest.mock import patch
+        from doomgen.doom.wad import run_zdbsp
+
+        wad = tmp_path / "map.wad"
+        original = _wad_bytes([("MAP01", b""), ("THINGS", b""), ("LINEDEFS", b"")])
+        wad.write_bytes(original)
+        with patch("doomgen.doom.wad.shutil.which", return_value="/fake/zdbsp"), \
+             patch("doomgen.doom.wad.subprocess.run", side_effect=self._fake_zdbsp(payload)), \
+             warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert run_zdbsp(wad, zdbsp_path="/fake/zdbsp") is accepted
+        assert wad.read_bytes() == (payload if accepted else original)
+        assert accepted or "lacks maps or nodes for MAP01" in str(caught[0].message)
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="needs a shebang executable")
+    def test_run_zdbsp_non_utf8_error_output_is_reported(self, tmp_path):
+        from doomgen.doom.wad import run_zdbsp
+
+        fake = tmp_path / "zdbsp"
+        fake.write_text(f"#!{sys.executable}\nimport sys\nsys.stderr.buffer.write(b'bad \\xff map')\nsys.exit(1)\n")
+        fake.chmod(0o755)
+        wad = tmp_path / "map.wad"
+        wad.write_bytes(b"PWAD-old")
+        with pytest.warns(UserWarning, match="exit code 1 .*bad \ufffd map"):
+            assert run_zdbsp(wad, zdbsp_path=str(fake)) is False
+        assert wad.read_bytes() == b"PWAD-old"
+
     def test_run_zdbsp_staging_error_returns_false(self, tmp_path):
         from unittest.mock import patch
         from doomgen.doom.wad import run_zdbsp
@@ -573,10 +619,7 @@ class TestProceduralMapBuilderZDBSP:
 
 def _minimal_wad() -> bytes:
     """A valid one-lump PWAD."""
-    import struct
-
-    data = b"x" * 4
-    return b"PWAD" + struct.pack("<ii", 1, 16) + data + struct.pack("<ii8s", 12, 4, b"LUMP")
+    return _wad_bytes([("LUMP", b"x" * 4)])
 
 
 def _read_map(path):
@@ -670,6 +713,24 @@ class TestBuildAndFormat:
         with pytest.raises(ValueError, match="no linedef tag field"):
             writer.save(tmp_path / "t.wad")
 
+    @pytest.mark.parametrize("hexen", [False, True])
+    def test_linedef_tags_must_fit_16_bits(self, tmp_path, hexen):
+        from doomgen.doom.wad import WADWriter
+
+        for tag in (0xFFFF, 0x10000, -1):
+            writer = WADWriter()
+            md = writer.create_map("MAP01")
+            a, b = md.add_vertex(0, 0), md.add_vertex(0, 64)
+            md.add_linedef(a, b, md.add_sidedef(sector=md.add_sector()), tag=tag)
+            md.behavior = b"ACS\x00" + b"\x00" * 12 if hexen else None
+            if tag != 0xFFFF:
+                with pytest.raises(ValueError, match="16-bit range"):
+                    writer.save(tmp_path / "t.wad")
+                continue
+            writer.save(tmp_path / "t.wad")
+            line = _read_map(tmp_path / "t.wad").linedefs[0]
+            assert (line.arg0 | line.arg4 << 8 if hexen else line.tag) == 0xFFFF
+
     @pytest.mark.parametrize("doom, hexen", [
         (7, 7 | 256 | 512 | 1024),            # all skills, every mode
         (7 | 8, 7 | 8 | 256 | 512 | 1024),    # ambush is shared
@@ -704,6 +765,17 @@ class TestNavigationWalls:
         assert not is_navigable(builder.nav_graph(["A", "B"]))
         for start, goal, _ in builder.pick_spawn_pairs(["A", "B"], 4, min_path_distance=1):
             assert (start[0] < 128) == (goal[0] < 128), (start, goal)
+
+    def test_required_points_do_not_snap_across_a_wall(self):
+        from doomgen.abstraction.layout import ConnectionType
+        from doomgen.placement.nav_graph import is_navigable
+
+        required = [(127, 0), (129, 0)]
+        nav = self._two_rooms(None).nav_graph(["A", "B"], clearance=0)
+        assert nav.nearest_node(*required[0]) != nav.nearest_node(*required[1])
+        assert not is_navigable(nav, required=required)
+        connected = self._two_rooms(ConnectionType.OPEN).nav_graph(["A", "B"], clearance=0)
+        assert is_navigable(connected, required=required)
 
     @pytest.mark.parametrize("clearance", [0, 16])
     def test_walls_block_for_iterables_and_any_clearance(self, clearance):
@@ -749,16 +821,16 @@ class TestNavigationWalls:
         from doomgen.abstraction.layout import ConnectionType
         from doomgen.builder import ProceduralMapBuilder
 
-        def walls(**flags):
+        def inner_walls(**flags):
             builder = ProceduralMapBuilder(bounds=(-1024, -1024, 1024, 1024), seed=42)
             closed = dict(floor_height=0, ceiling_height=0, **flags)
             a = builder.add_area("D1", (0, 0, 64, 128), **closed)
             b = builder.add_area("D2", (64, 0, 64, 128), **closed)
             builder.graph.connect(a, b, ConnectionType.DOOR)
-            return builder._blocking_walls(["D1", "D2"])
+            return builder._blocking_walls(["D1", "D2"])[0]
 
-        assert walls(linedef_special=1, linedef_flags=1) is not None
-        assert walls(linedef_special=1) is None  # control: no BLOCKING flag
+        assert inner_walls(linedef_special=1, linedef_flags=1) is not None
+        assert inner_walls(linedef_special=1) is None  # control: no BLOCKING flag
 
     def test_graph_edges_never_cross_walls_written_to_the_wad(self, tmp_path):
         """Routing walls use the WAD's rounded vertices, not the unrounded layout geometry."""
@@ -786,6 +858,25 @@ class TestNavigationWalls:
         for u, v in nav.graph.edges:
             edge = LineString([nav.points[u], nav.points[v]])
             assert not any(edge.intersects(w) for w in walls), (nav.points[u], nav.points[v])
+
+    @pytest.mark.parametrize("seed", range(4))
+    def test_graph_edges_never_cross_outer_walls_of_a_concave_room(self, tmp_path, seed):
+        from shapely.geometry import LineString, Polygon
+        from doomgen.builder import ProceduralMapBuilder
+
+        corner = [(-128, -128), (128, -128), (128, 0.49), (0.49, 0.49), (0.49, 128), (-128, 128)]
+        builder = ProceduralMapBuilder(bounds=(-1024, -1024, 1024, 1024), seed=seed)
+        builder.add_area("L", Polygon(corner))
+        nav = builder.nav_graph(["L"], clearance=0, spacing=40)
+        builder.build(str(tmp_path / "t.wad"), zdbsp_path="")
+
+        m = _read_map(tmp_path / "t.wad")
+        walls = [LineString([(m.vertexes[ln.vx_a].x, m.vertexes[ln.vx_a].y),
+                             (m.vertexes[ln.vx_b].x, m.vertexes[ln.vx_b].y)]) for ln in m.linedefs]
+        assert nav.graph.number_of_edges() > 0
+        for u, v in nav.graph.edges:
+            edge = LineString([nav.points[u], nav.points[v]])
+            assert not any(edge.crosses(w) for w in walls), (nav.points[u], nav.points[v])
 
     def test_open_connection_is_navigable(self):
         from doomgen.abstraction.layout import ConnectionType
