@@ -143,7 +143,7 @@ Note: added in 1.1.5.
 
 Sets the player’s action for the following tics until the method is called again with new action.
 Each value corresponds to a button previously specified
-with [`addAvailableButton`](), or [`setAvailableButtons`]() methods,
+with [`addAvailableButton`](#addavailablebutton), or [`setAvailableButtons`](#setavailablebuttons) methods,
 or in the configuration file (in order of appearance).
 
 ---
@@ -154,11 +154,11 @@ or in the configuration file (in order of appearance).
 |--------|------------------------------------------------------------------------|
 | Python | `advance_action(tics: int = 1, update_state: bool = True) -> None`     |
 
-Processes the specified number of tics, the last action set with [`setAction`]()
+Processes the specified number of tics, the last action set with [`setAction`](#setaction)
 method will be repeated for each tic. If `updateState` argument is set,
 the state will be updated after the last processed tic
 and a new reward will be calculated based on all processed tics since last the last state update.
-To get the new state, use [`getState`]() and to get the new reward use [`getLastReward`]().
+To get the new state, use [`getState`](#getstate) and to get the new reward use [`getLastReward`](#getlastreward).
 
 ---
 
@@ -168,8 +168,8 @@ To get the new state, use [`getState`]() and to get the new reward use [`getLast
 |--------|----------------------------------------------------------------------------------|
 | Python | \`make_action(actions: list[float]                                               |
 
-This method combines functionality of [`setAction`](), [`advanceAction`](),
-and [`getLastReward`]() called in this sequance.
+This method combines functionality of [`setAction`](#setaction), [`advanceAction`](#advanceaction),
+and [`getLastReward`](#getlastreward) called in this sequance.
 Sets the player’s action for all the next tics (the same action will be repeated for each tic),
 processes the specified number of tics, updates the state and calculates a new reward from all processed tics, which is returned.
 
@@ -182,7 +182,7 @@ processes the specified number of tics, updates the state and calculates a new r
 | Python | `is_new_episode() -> bool` |
 
 Returns true if the current episode is in the initial state - the first state, no actions were performed yet.
-The initial tic includes the delay configured with [`setEpisodeStartTime`](), so it can be greater than 1.
+The initial tic includes the delay configured with [`setEpisodeStartTime`](#setepisodestarttime), so it can be greater than 1.
 
 ---
 
@@ -193,8 +193,8 @@ The initial tic includes the delay configured with [`setEpisodeStartTime`](), so
 | Python | `is_episode_finished() -> bool` |
 
 Returns true if the current episode is in the terminal state (is finished).
-[`makeAction`]() and [`advanceAction`]() methods
-will take no effect after this point (unless [`newEpisode`]() method is called).
+[`makeAction`](#makeaction) and [`advanceAction`](#advanceaction) methods
+will take no effect after this point (unless [`newEpisode`](#newepisode) method is called).
 
 ---
 
@@ -205,7 +205,7 @@ will take no effect after this point (unless [`newEpisode`]() method is called).
 | Python | `is_episode_timeout_reached() -> bool` |
 
 Returns true if the current episode is in the terminal state due to exceeding the time limit (timeout)
-set with [`setEpisodeTimeout`]() method or via `+timelimit` parameter.
+set with [`setEpisodeTimeout`](#setepisodetimeout) method or via `+timelimit` parameter.
 
 ---
 
@@ -217,7 +217,7 @@ set with [`setEpisodeTimeout`]() method or via `+timelimit` parameter.
 
 Returns true if the player is dead.
 In singleplayer, the player’s death is equivalent to the end of the episode.
-In multiplayer, when the player is dead [`respawnPlayer`]() method can be called.
+In multiplayer, when the player is dead [`respawnPlayer`](#respawnplayer) method can be called.
 
 ---
 
@@ -232,7 +232,7 @@ After calling this method, the first state after the respawn will be available.
 
 See also:
 
-- [`isMultiplayerGame`]()
+- [`isMultiplayerGame`](#ismultiplayergame)
 
 ---
 
@@ -342,7 +342,7 @@ Note: added in 1.1.9.
 | Python | `get_available_buttons() -> list[Button]`     |
 
 Returns the list of available [`Button`](enums.md#button) s,
-that were added with [`setAvailableButtons`]() or/and [`addAvailableButton`]() methods.
+that were added with [`setAvailableButtons`](#setavailablebuttons) or/and [`addAvailableButton`](#addavailablebutton) methods.
 
 ---
 
@@ -443,7 +443,7 @@ Returns the current state of the specified [`Button`](enums.md#button) (`ATTACK`
 | Python | `get_available_game_variables() -> list[GameVariables]`   |
 
 Returns the list of available [`GameVariable`](enums.md#gamevariable) s,
-that were added with [`setAvailableGameVariables`]() or/and [`addAvailableGameVariable`]() methods.
+that were added with [`setAvailableGameVariables`](#setavailablegamevariables) or/and [`addAvailableGameVariable`](#addavailablegamevariable) methods.
 
 ---
 
@@ -453,7 +453,7 @@ that were added with [`setAvailableGameVariables`]() or/and [`addAvailableGameVa
 |--------|-------------------------------------------------------------------------|
 | Python | \`set_available_game_variables(variables: list[GameVariable]            |
 
-Sets list of [`GameVariable`](enums.md#gamevariable) s as available game variables in the [`GameState`](game_state.md#gamestate) returned by [`getState`]() method.
+Sets list of [`GameVariable`](enums.md#gamevariable) s as available game variables in the [`GameState`](game_state.md#gamestate) returned by [`getState`](#getstate) method.
 
 Has no effect when the game is running.
 
@@ -469,7 +469,7 @@ Config key: `availableGameVariables`/`available_game_variables` (list of values)
 |--------|---------------------------------------------------------------|
 | Python | `add_available_game_variable(variable: GameVariable) -> None` |
 
-Adds the specified [`GameVariable`](enums.md#gamevariable) to the list of available game variables (e.g. `HEALTH`, `AMMO1`, `ATTACK_READY`) in the [`GameState`](game_state.md#gamestate) returned by [`getState`]() method.
+Adds the specified [`GameVariable`](enums.md#gamevariable) to the list of available game variables (e.g. `HEALTH`, `AMMO1`, `ATTACK_READY`) in the [`GameState`](game_state.md#gamestate) returned by [`getState`](#getstate) method.
 
 Has no effect when the game is running.
 
@@ -483,7 +483,7 @@ Config key: `availableGameVariables`/`available_game_variables` (list of values)
 |--------|--------------------------------------------|
 | Python | `clear_available_game_variables() -> None` |
 
-Clears the list of available [`GameVariable`](enums.md#gamevariable) s that are included in the [`GameState`](game_state.md#gamestate) returned by [`getState`]() method.
+Clears the list of available [`GameVariable`](enums.md#gamevariable) s that are included in the [`GameState`](game_state.md#gamestate) returned by [`getState`](#getstate) method.
 
 Has no effect when the game is running.
 
@@ -496,7 +496,7 @@ Has no effect when the game is running.
 | Python | `get_available_game_variables_size() -> int`     |
 
 Returns the number of available [`GameVariable`](enums.md#gamevariable).
-It corresponds to taking the size of the list returned by [`getAvailableGameVariables`]().
+It corresponds to taking the size of the list returned by [`getAvailableGameVariables`](#getavailablegamevariables).
 
 ---
 
@@ -521,7 +521,7 @@ It could be used for e.g. shaping. Returns 0 in case of not finding given [`Game
 Sets custom arguments that will be passed to ViZDoom process during initialization.
 It is useful for changing additional game settings.
 Use with caution, as in rare cases it may prevent the library from working properly.
-Using this method is equivalent to first calling [`clearGameArgs`]() and then [`addGameArgs`]().
+Using this method is equivalent to first calling [`clearGameArgs`](#cleargameargs) and then [`addGameArgs`](#addgameargs).
 
 Default value: `""` (empty string, no additional arguments).
 
@@ -561,7 +561,7 @@ See also:
 |--------|-----------------------------|
 | Python | `clear_game_args() -> None` |
 
-Clears all arguments previously added with [`setGameArgs`]() or/and [`addGameArgs`]() methods.
+Clears all arguments previously added with [`setGameArgs`](#setgameargs) or/and [`addGameArgs`](#addgameargs) methods.
 
 ### `getGameArgs`
 
@@ -569,7 +569,7 @@ Clears all arguments previously added with [`setGameArgs`]() or/and [`addGameArg
 |--------|-------------------------------|
 | Python | `get_game_args() -> str`      |
 
-Returns the additional arguments for ViZDoom process set with [`setGameArgs`]() or/and [`addGameArgs`]() methods.
+Returns the additional arguments for ViZDoom process set with [`setGameArgs`](#setgameargs) or/and [`addGameArgs`](#addgameargs) methods.
 
 Note: added in 1.2.3.
 
@@ -630,7 +630,7 @@ Config key: `deathPenalty`/`death_penalty`
 |--------|-------------------------------|
 | Python | `get_death_reward() -> float` |
 
-Returns the reward for the player’s death. It is equal to negation of value returned by [`getDeathReward`]().
+Returns the reward for the player’s death. It is equal to negation of value returned by [`getDeathReward`](#getdeathreward).
 
 Note: added in 1.3.0
 
@@ -861,7 +861,7 @@ Note: added in 1.3.0
 
 Returns the penalty for the player when hit (damaged) by an enemy.
 The penalty is the same despite the amount of damage taken.
-It is equal to negation of value returned by [`getHitTakenReward`]().
+It is equal to negation of value returned by [`getHitTakenReward`](#gethittakenreward).
 
 Note: added in 1.3.0
 
@@ -955,7 +955,7 @@ Note: added in 1.3.0
 
 Returns the penalty for the player when damaged by an enemy, proportional to the damage received.
 Every point of damage taken will result in a penalty equal to the value returned by this method.
-It is equal to negation of value returned by [`getDamageTakenReward`]().
+It is equal to negation of value returned by [`getDamageTakenReward`](#getdamagetakenreward).
 
 Note: added in 1.3.0
 
@@ -1632,7 +1632,7 @@ Config key: `automapRenderObjectsAsSprites`/`automap_render_objects_as_sprites`
 
 See also:
 
-- [`setAutomapMode`](),
+- [`setAutomapMode`](#setautomapmode),
 
 Note: added in 1.3.0.
 
@@ -1804,7 +1804,7 @@ Config key: `renderAllFrames`/`render_all_frames`
 
 See also:
 
-- [`setWindowVisible`]()
+- [`setWindowVisible`](#setwindowvisible)
 
 Note: added in 1.1.3.
 
@@ -1996,8 +1996,8 @@ Note: added in 1.1.9.
 | Python | `set_audio_buffer_enabled(audio_buffer: bool) -> None` |
 
 Enables rendering of the audio buffer, it will be available in the state.
-The audio buffer will contain audio from the number of the last tics specified by [`setAudioBufferSize`]() method.
-Sampling rate can be set with [`setAudioSamplingRate`]() method.
+The audio buffer will contain audio from the number of the last tics specified by [`setAudioBufferSize`](#setaudiobuffersize) method.
+Sampling rate can be set with [`setAudioSamplingRate`](#setaudiosamplingrate) method.
 Requires OpenAL Soft with loopback support.
 If audio capture is unavailable, initialization throws `ViZDoomNoOpenALSoundException`.
 

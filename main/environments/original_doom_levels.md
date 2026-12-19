@@ -56,19 +56,19 @@ This means that the agent receives a reward of 1 only when it successfully compl
 You can modify the reward structure by using ViZDoom’s built-in reward shaping features, such as assigning rewards for picking up items, killing enemies, or taking damage.
 See:
 
-- [`DoomGame.set_living_reward`]()
-- [`DoomGame.set_death_penalty`]()
-- [`DoomGame.set_kill_reward`]()
-- [`DoomGame.set_item_reward`]()
-- [`DoomGame.set_secret_reward`]()
-- [`DoomGame.set_hit_reward`]()
-- [`DoomGame.set_hit_taken_penalty`]()
-- [`DoomGame.set_damage_made_reward`]()
-- [`DoomGame.set_damage_taken_penalty`]()
-- [`DoomGame.set_health_reward`]()
-- [`DoomGame.set_armor_reward`]()
-- [`DoomGame.set_last_reward`]()
-- [`DoomGame.set_map_exit_reward`]()
+- [`DoomGame.set_living_reward`](../api/doom_game.md#vizdoom.DoomGame.set_living_reward)
+- [`DoomGame.set_death_penalty`](../api/doom_game.md#vizdoom.DoomGame.set_death_penalty)
+- [`DoomGame.set_kill_reward`](../api/doom_game.md#vizdoom.DoomGame.set_kill_reward)
+- [`DoomGame.set_item_reward`](../api/doom_game.md#vizdoom.DoomGame.set_item_reward)
+- [`DoomGame.set_secret_reward`](../api/doom_game.md#vizdoom.DoomGame.set_secret_reward)
+- [`DoomGame.set_hit_reward`](../api/doom_game.md#vizdoom.DoomGame.set_hit_reward)
+- [`DoomGame.set_hit_taken_penalty`](../api/doom_game.md#vizdoom.DoomGame.set_hit_taken_penalty)
+- [`DoomGame.set_damage_made_reward`](../api/doom_game.md#vizdoom.DoomGame.set_damage_made_reward)
+- [`DoomGame.set_damage_taken_penalty`](../api/doom_game.md#vizdoom.DoomGame.set_damage_taken_penalty)
+- [`DoomGame.set_health_reward`](../api/doom_game.md#vizdoom.DoomGame.set_health_reward)
+- [`DoomGame.set_armor_reward`](../api/doom_game.md#vizdoom.DoomGame.set_armor_reward)
+- [`DoomGame.set_last_reward`](../api/doom_game.md#vizdoom.DoomGame.set_last_reward)
+- [`DoomGame.set_map_exit_reward`](../api/doom_game.md#vizdoom.DoomGame.set_map_exit_reward)
 
 ## Convention of environment names in Gymnasium
 

@@ -2,7 +2,7 @@
 
 This file contains a list of questions that ViZDoom users may ask at some point.
 You can find more questions and answers by searching for issues with “question” tag
-([is:issue label:question](https://github.com/Farama-Foundation/ViZDoom/issues?utf8=%E2%9C%93&amp;q=is%3Aissue+label%3Aquestion)).
+([is:issue label:question](https://github.com/Farama-Foundation/ViZDoom/issues?utf8=%E2%9C%93&q=is%3Aissue+label%3Aquestion)).
 
 Did not find answer for your question? Post an [issue](https://github.com/Farama-Foundation/ViZDoom/issues)
 

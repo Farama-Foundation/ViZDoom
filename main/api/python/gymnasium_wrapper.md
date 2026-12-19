@@ -102,7 +102,7 @@ Make sure that your class’s `metadata` `"render_modes"` key includes the list 
 Changed in version 0.25.0: The render function was changed to no longer accept parameters, rather these parameters should be specified
 in the environment initialised, i.e., `gymnasium.make("CartPole-v1", render_mode="human")`
 
-#### reset(\*, seed: int | None = None, options: dict | None = None)
+#### reset(, seed: int | None = None, options: dict | None = None)
 
 Resets the environment to an initial internal state, returning an initial observation and info.
 
