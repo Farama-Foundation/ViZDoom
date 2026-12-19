@@ -264,7 +264,12 @@ setup(
             "isort",
         ],
     },
-    install_requires=["numpy", "gymnasium>=0.28.0", "pygame-ce>=2.1.3"],
+    install_requires=[
+        "numpy",
+        "gymnasium>=0.28.0",
+        "pygame-ce>=2.1.3",
+        "farama-notifications>=0.0.1",
+    ],
     python_requires=">=3.10.0,<3.16",
     packages=packages,
     package_dir={"": package_root},
