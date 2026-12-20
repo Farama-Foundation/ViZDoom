@@ -32,7 +32,7 @@ On RHEL/CentOS/Alma/Rocky Linux 9, you may need first enable crb repository by r
 ### Installing from source distribution on Linux
 
 If Python wheel is not available for your platform (distros incompatible with manylinux_2_28 standard), pip will try to install (build) ViZDoom from the source.
-ViZDoom requires a C++11 compiler, CMake 3.12+, Boost 1.54+ SDL2, OpenAL (optional), and Python 3.10+ to install from source.
+ViZDoom requires a C++11 compiler, CMake 3.12+, Boost 1.54+ SDL2, OpenAL (optional), and Python 3.11+ to install from source.
 Below, you will find instructions on how to install these dependencies.
 
 #### apt-based distros (Ubuntu, Debian, Linux Mint, etc.)
@@ -86,7 +86,7 @@ In this case, install the required dependencies using Homebrew:
 brew install cmake boost sdl2 openal-soft
 ```
 
-We recommend using at least macOS High Sierra 10.13+ with Python 3.10+.
+We recommend using at least macOS High Sierra 10.13+ with Python 3.11+.
 On Apple Silicon, make sure you are using Python/Pip for Apple Silicon.
 
 To install the main branch version of ViZDoom, run, in this case you also need to have the above dependencies installed:
