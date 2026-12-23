@@ -38,7 +38,6 @@ env:
   OPENALDIR: ${{ github.workspace }}\deps\openal-soft
   # Point to the correct generator and dependencies
   VIZDOOM_WIN_DEPS_ROOT: ${{ github.workspace }}\deps
-  VIZDOOM_BUILD_GENERATOR_NAME: Visual Studio 17 2022
 
 jobs:
   build_and_test_wheels:
@@ -46,7 +45,8 @@ jobs:
     strategy:
       matrix:
         os: [windows-2022]
-        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
+        # Keep the full Python matrix on non-PR runs.
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11","3.15"]' || '["3.11","3.12","3.13","3.14","3.15"]') }}
       fail-fast: false
     runs-on: ${{ matrix.os }}
 
@@ -54,6 +54,15 @@ jobs:
     - uses: actions/checkout@v7
       with:
         submodules: recursive
+
+    - name: Select the installed Visual Studio CMake generator
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json
+        if (!$vs) { throw "Visual Studio with C++ tools was not found" }
+        $major = ([version]$vs.installationVersion).Major
+        "VIZDOOM_BUILD_GENERATOR_NAME=Visual Studio $major $($vs.catalog.productLineVersion)" >> $env:GITHUB_ENV
 
     # Gather all dependencies
     - name: Set up Python ${{ matrix.python-version }} environment
@@ -154,7 +163,8 @@ jobs:
     strategy:
       matrix:
         os: [windows-2022, windows-2025]
-        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
+        # Keep the full Python matrix on non-PR runs.
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11","3.15"]' || '["3.11","3.12","3.13","3.14","3.15"]') }}
       fail-fast: false
 
     steps:
