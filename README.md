@@ -81,7 +81,6 @@ To install the latest release of ViZDoom, just run:
 pip install vizdoom
 ```
 Both x86-64 and AArch64 (ARM64) architectures are supported.
-Wheels are available for Python 3.11–3.15 on Linux.
 
 ⚠️ To use audio features, you need OpenAL installed on your system.
 On apt-based distros (Ubuntu, Debian, Linux Mint, etc.)
@@ -121,7 +120,6 @@ To install the latest release of ViZDoom, just run:
 pip install vizdoom
 ```
 At the moment, only x86-64 architecture is supported on Windows.
-Wheels are available for Python 3.11–3.15 on Windows.
 
 Please note that the Windows version is not as well-tested as Linux and macOS versions.
 It can be used for development and testing but if you want to conduct serious (time and resource-extensive) experiments on Windows,
