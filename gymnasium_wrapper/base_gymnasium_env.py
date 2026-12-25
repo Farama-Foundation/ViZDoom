@@ -94,7 +94,7 @@ class VizdoomEnv(gym.Env, EzPickle):
                                          Valid values are 1 to 5, where 1 is the easiest and 5 is the hardest.
             map (Optional[str]): If specified, sets the map to start. Should be a valid map ID defined in the WAD file (overrides config file).
             treat_episode_timeout_as_truncation (bool): If True, the episode will be treated as truncated
-                                                        when the internal episode timeout is reached.
+                                                        (and not terminated) when the internal episode timeout is reached.
                                                         This is compatibility option, ViZDoom versions <1.3.0 behave as if this was set to False.
                                                         Default: True.
             use_multi_binary_action_space (bool): If True, the ``MultiBinary(len(num_binary_buttons))`` action space
@@ -237,11 +237,12 @@ class VizdoomEnv(gym.Env, EzPickle):
         reward = self.game.make_action(env_action, self.frame_skip)
         self.state = self.game.get_state()
         terminated = self.game.is_episode_finished()
-        truncated = (
-            self.game.is_episode_timeout_reached()
-            if self.treat_episode_timeout_as_truncation
-            else False
-        )
+        truncated = False
+        if self.treat_episode_timeout_as_truncation and terminated:
+            # A timeout truncates, but in single player a death still terminates
+            died = self.game.is_player_dead() and not self.game.is_multiplayer_game()
+            truncated = self.game.is_episode_timeout_reached() and not died
+            terminated = not truncated
         if self.render_mode == "human":
             self.render()
         return self.__collect_observations(), reward, terminated, truncated, {}

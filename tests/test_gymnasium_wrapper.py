@@ -169,6 +169,32 @@ def test_gymnasium_wrapper_truncated_state():
             env.close()
 
 
+@pytest.mark.parametrize(
+    "treat_episode_timeout_as_truncation,expected_terminated,expected_truncated",
+    [(True, False, True), (False, True, False)],
+)
+def test_gymnasium_wrapper_timeout_flags(
+    treat_episode_timeout_as_truncation, expected_terminated, expected_truncated
+):
+    env = VizdoomEnv(
+        config_file=os.path.join(
+            TEST_ENV_CONFIGS, "basic_rgb_idla_0_1.cfg"
+        ),  # For this config it is impossible to get other terminal state than timeout
+        frame_skip=10,
+        max_buttons_pressed=0,
+        treat_episode_timeout_as_truncation=treat_episode_timeout_as_truncation,
+    )
+    env.reset(seed=0)
+    terminated = truncated = False
+    while not (terminated or truncated):
+        _, _, terminated, truncated, _ = env.step(env.action_space.sample())
+
+    assert env.game.is_episode_timeout_reached()
+    assert terminated is expected_terminated
+    assert truncated is expected_truncated
+    env.close()
+
+
 # Testing various observation spaces
 # Using both screen types `(GRAY8, RGB24)` for various combinations of buffers `(screen|depth|labels|automap)`
 
