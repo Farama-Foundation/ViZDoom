@@ -7,7 +7,6 @@ To install the latest release of ViZDoom, just run:
 pip install vizdoom
 ```
 Both x86-64 and AArch64 (ARM64) architectures are supported.
-Wheels are available for Python 3.11+ on Linux.
 
 ### Audio buffer requirement
 If you want to use audio buffer, you need to have OpenAL library installed.
@@ -65,7 +64,7 @@ In this case, install the required dependencies using Homebrew:
 ```sh
 brew install cmake boost sdl2 openal-soft
 ```
-We recommend using at least macOS High Sierra 10.13+ with Python 3.11+.
+We recommend using at least macOS High Sierra 10.13.
 On Apple Silicon, make sure you are using Python/Pip for Apple Silicon.
 
 To install the main branch version of ViZDoom, run, in this case you also need to have the above dependencies installed:
@@ -80,7 +79,6 @@ To install the latest release of ViZDoom, just run:
 pip install vizdoom
 ```
 At the moment, only x86-64 architecture is supported on Windows.
-Wheels are available for Python 3.11+ x86-64 on Windows.
 
 Please note that the Windows version is not as well-tested as Linux and macOS versions.
 It can be used for development and testing but if you want to conduct serious (time and resource-extensive) experiments on Windows,
