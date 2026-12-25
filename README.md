@@ -80,9 +80,9 @@ To install the latest release of ViZDoom, just run:
 pip install vizdoom
 ```
 Both x86-64 and AArch64 (ARM64) architectures are supported.
-Wheels are available for Python 3.11+ on Linux.
+Wheels are available for Python 3.11–3.15 on Linux.
 
-⚠️ To use audio features, you need OpenAL install in your system.
+⚠️ To use audio features, you need OpenAL installed on your system.
 On apt-based distros (Ubuntu, Debian, Linux Mint, etc.)
 ```sh
 apt install libopenal-dev
@@ -93,8 +93,8 @@ On dnf/yum-based distros (Fedora, RHEL, CentOS, Alma/Rocky Linux, etc.)
 dnf install openal-soft-devel
 ```
 
-If Python wheel is not available for your platform (Python version <3.11, distros below manylinux_2_28 standard), pip will try to install (build) ViZDoom from the source.
-ViZDoom requires a C++11 compiler, CMake 3.12+, Boost 1.54+ SDL2, OpenAL (optional) to install from source.
+If no compatible wheel is available for a supported Python version, pip may build ViZDoom from source.
+ViZDoom requires a C++11 compiler, CMake 3.12+, Boost 1.56+, SDL2, and optionally OpenAL to install from source.
 See [documentation](https://vizdoom.farama.org/introduction/python_quickstart/) for more details.
 
 
@@ -103,15 +103,15 @@ To install the latest release of ViZDoom, just run:
 ```sh
 pip install vizdoom
 ```
-Since 1.3.0+, pre-build wheels are available only for Apple Silicon (M-series chips).
+Since version 1.3.0, prebuilt macOS wheels are available only for Apple Silicon (M-series chips).
 
-⚠️ To install pre-build wheels on Intel macOS, you need to install version 1.2.4 using pip:
+⚠️ To install prebuilt wheels on Intel macOS, you need to install version 1.2.4 using pip:
 ```sh
 pip install vizdoom==1.2.4
 ```
-If Python wheel is not available for your platform (Python version <3.11, older macOS version), pip will try to install (build) ViZDoom from the source.
-ViZDoom requires a C++11 compiler, CMake 3.12+, Boost 1.54+ SDL2, OpenAL (optional) to install from source.
-See [documentation](https://vizdoom.farama.org/introduction/building/) for more details how to install dependencies.
+If no compatible wheel is available for a supported Python version, pip may build ViZDoom from source.
+ViZDoom requires a C++11 compiler, CMake 3.12+, Boost 1.56+, SDL2, and optionally OpenAL to install from source.
+See [documentation](https://vizdoom.farama.org/dev/building_from_source/) for details on how to install dependencies.
 
 
 ### Windows
@@ -120,7 +120,7 @@ To install the latest release of ViZDoom, just run:
 pip install vizdoom
 ```
 At the moment, only x86-64 architecture is supported on Windows.
-Wheels are available for Python 3.11+ on Windows.
+Wheels are available for Python 3.11–3.15 on Windows.
 
 Please note that the Windows version is not as well-tested as Linux and macOS versions.
 It can be used for development and testing but if you want to conduct serious (time and resource-extensive) experiments on Windows,
@@ -129,12 +129,12 @@ please consider using [Docker](https://docs.docker.com/docker-for-windows/instal
 
 ### Gymnasium/Gym wrappers
 Gymnasium environments are installed along with ViZDoom and are available on all platforms.
-See [documentation](https://github.com/Farama-Foundation/ViZDoom/blob/main/doc/Gymnasium.md) and [examples](https://github.com/Farama-Foundation/ViZDoom/blob/main/examples/python/gymnasium_wrapper.py) on the use of Gymnasium API.
+See [documentation](https://vizdoom.farama.org/api/python/gymnasium_wrapper/) and [examples](https://github.com/Farama-Foundation/ViZDoom/blob/main/examples/python/gymnasium_wrapper.py) on the use of Gymnasium API.
 
 
 ## Examples
-- [Python](https://github.com/Farama-Foundation/ViZDoom/blob/main/examples/python) (contain learning examples implemented in PyTorch, TensorFlow, and Theano)
-- [C++](https://github.com/Farama-Foundation/ViZDoom/blob/main/examples/c%2B%2B)
+- [Python](https://github.com/Farama-Foundation/ViZDoom/tree/main/examples/python) (contain learning examples implemented in PyTorch, TensorFlow, and Theano)
+- [C++](https://github.com/Farama-Foundation/ViZDoom/tree/main/examples/c%2B%2B)
 
 Python examples are currently the richest, so we recommend looking at them, even if you plan to use C++.
 The API is almost identical between the languages, with the only difference being that Python uses snake_case and C++ camelCase for methods and functions.
