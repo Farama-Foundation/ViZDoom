@@ -10,7 +10,7 @@ lastpage:
 ```
 
 ```{project-heading}
-Library for developing AI bots that play Doom using visual information.
+Train and evaluate agents that play Doom using visual observations.
 ```
 
 ```{figure} _static/img/vizdoom-demo.gif
@@ -107,7 +107,8 @@ Original website <https://vizdoom.cs.put.edu.pl/>
 :hidden:
 :caption: Development
 
-Github <https://github.com/Farama-Foundation/ViZDoom>
 release_notes/index
+GitHub <https://github.com/Farama-Foundation/ViZDoom>
 Contribute to the Docs <https://github.com/Farama-Foundation/ViZDoom/blob/main/docs/README.md>
+Farama Discord <https://discord.gg/PfR7a79FpQ>
 ```

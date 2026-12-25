@@ -2,19 +2,22 @@
 [![PyPI version](https://badge.fury.io/py/vizdoom.svg)](https://badge.fury.io/py/vizdoom) [![Build and test](https://github.com/Farama-Foundation/ViZDoom/actions/workflows/build-and-test.yml/badge.svg)](https://github.com/Farama-Foundation/ViZDoom/actions/workflows/build-and-test.yml) [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://pre-commit.com/) [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
 <p align="center">
-  <picture>
+  <a href="https://vizdoom.farama.org/">
+    <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/_static/img/vizdoom-text-transparent-white.png">
       <source media="(prefers-color-scheme: light)" srcset="docs/_static/img/vizdoom-text-transparent.png">
       <img alt="ViZDoom" src="https://raw.githubusercontent.com/Farama-Foundation/ViZDoom/main/docs/_static/img/vizdoom-text-transparent.png" width="500px">
     </picture>
+  </a>
 </p>
 
-ViZDoom allows developing AI **bots that play Doom using only visual information** (the screen buffer). It is primarily intended for research in machine visual learning, and deep reinforcement learning, in particular.
+ViZDoom lets you train and evaluate agents that play Doom using visual observations. It provides Python and C++ APIs, including [Gymnasium wrappers](https://vizdoom.farama.org/api/python/gymnasium_wrapper/) for Python.
 
-ViZDoom is based on [ZDoom](https://zdoom.org) engine to provide the game mechanics.
+[Documentation](https://vizdoom.farama.org/) · [PyPI](https://pypi.org/project/vizdoom/) · [Contribute to docs](docs/README.md) · [Issues](https://github.com/Farama-Foundation/ViZDoom/issues) · [Farama Discord](https://discord.gg/PfR7a79FpQ)
+
+ViZDoom uses the [ZDoom](https://zdoom.org) engine for game mechanics.
 
 ![ViZDoom Demo](https://raw.githubusercontent.com/Farama-Foundation/ViZDoom/main/docs/_static/img/vizdoom-demo.gif)
-
 
 ## Features
 - API for Python (including [Gymnasium](https://gymnasium.farama.org/)/Gym wrappers) and C++,
@@ -35,8 +38,7 @@ ViZDoom is based on [ZDoom](https://zdoom.org) engine to provide the game mechan
 
 ViZDoom API is **reinforcement learning** friendly (suitable also for learning from demonstration, apprenticeship learning or apprenticeship via inverse reinforcement learning, etc.).
 
-
-## Cite as
+## Citation
 > M Wydmuch, M Kempka & W Jaśkowski, ViZDoom Competitions: Playing Doom from Pixels, IEEE Transactions on Games, vol. 11, no. 3, pp. 248-259, 2019
 ([arXiv:1809.03470](https://arxiv.org/abs/1809.03470))
 ```
@@ -69,7 +71,6 @@ or/and
   note      = {The Best Paper Award}
 }
 ```
-
 
 ## Python quick start
 
@@ -131,7 +132,6 @@ please consider using [Docker](https://docs.docker.com/docker-for-windows/instal
 Gymnasium environments are installed along with ViZDoom and are available on all platforms.
 See [documentation](https://vizdoom.farama.org/api/python/gymnasium_wrapper/) and [examples](https://github.com/Farama-Foundation/ViZDoom/blob/main/examples/python/gymnasium_wrapper.py) on the use of Gymnasium API.
 
-
 ## Examples
 - [Python](https://github.com/Farama-Foundation/ViZDoom/tree/main/examples/python) (contain learning examples implemented in PyTorch, TensorFlow, and Theano)
 - [C++](https://github.com/Farama-Foundation/ViZDoom/tree/main/examples/c%2B%2B)
@@ -139,13 +139,11 @@ See [documentation](https://vizdoom.farama.org/api/python/gymnasium_wrapper/) an
 Python examples are currently the richest, so we recommend looking at them, even if you plan to use C++.
 The API is almost identical between the languages, with the only difference being that Python uses snake_case and C++ camelCase for methods and functions.
 
-
 ## Original Doom graphics
 Unfortunately, we cannot distribute ViZDoom with original Doom graphics.
 If you own original Doom and Doom 2 games, you can replace [Freedoom](https://freedoom.github.io/) graphics by placing `doom2.wad` into your working directory or `vizdoom` package directory.
 
 Alternatively, any base game WAD (including other Doom engine-based games and custom/community games) can be used by pointing to it with the [`set_doom_game_path/setDoomGamePath`](https://vizdoom.farama.org/main/api/python/doom_game/index.html#vizdoom.DoomGame.set_doom_game_path) method.
-
 
 ## Documentation
 Detailed descriptions of all ViZDoom types and methods can be found in the [documentation](https://vizdoom.farama.org/).
@@ -157,7 +155,6 @@ Useful articles (for advanced users who want to create custom environments/scena
 - [ZDoom Wiki: ACS (scripting language)](https://zdoom.org/wiki/ACS)
 - [ZDoom Wiki: CVARs (console variables)](https://zdoom.org/wiki/CVARs)
 - [ZDoom Wiki: CCMD (console commands)](https://zdoom.org/wiki/CCMDs)
-
 
 ## Awesome Doom tools/projects
 - [SLADE3](http://slade.mancubus.net/) - Great Doom map (scenario) editor for Linux, macOS and Windows.
@@ -175,12 +172,10 @@ Useful articles (for advanced users who want to create custom environments/scena
 
 If you have a cool project that uses ViZDoom or could be interesting to ViZDoom community, feel free to open PR to add it to this list!
 
-
 ## Contributions
 This project is maintained and developed in our free time. All bug fixes, new examples, scenarios, and other contributions are welcome! We are also open to feature ideas and design suggestions.
 
 We have a roadmap for future development work for ViZDoom available [here](https://github.com/Farama-Foundation/ViZDoom/issues/546).
-
 
 ## License
 The code original to ViZDoom is under MIT license. ZDoom uses code from several sources with [varying licensing schemes](http://zdoom.org/wiki/license).
