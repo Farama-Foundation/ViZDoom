@@ -1,0 +1,14 @@
+BasedOnStyle: LLVM
+IndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: All
+ColumnLimit: 120
+PointerAlignment: Right
+SortIncludes:
+  Enabled: false
+ReflowComments: Never
+BreakStringLiterals: false
+AllowShortIfStatementsOnASingleLine: WithoutElse
+StatementMacros: [CVAR, EXTERN_CVAR, CASE_RES, CASE_SF]
+IndentCaseLabels: true
+AllowShortCaseLabelsOnASingleLine: true

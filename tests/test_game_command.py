@@ -57,6 +57,16 @@ def test_commands_execute_in_order(game, combine_commands):
     assert game.get_game_variable(vzd.GameVariable.AMMO2) == 5
 
 
+def test_delayed_command_survives_next_message(game):
+    # The engine must retain the delayed command after the message buffer is reused.
+    game.send_game_command("take ammo; wait 2; give Clip 7")
+    game.advance_action()
+    assert game.get_game_variable(vzd.GameVariable.AMMO2) == 0
+    game.send_game_command("give Clip 1")
+    game.advance_action(4)
+    assert game.get_game_variable(vzd.GameVariable.AMMO2) == 8
+
+
 @pytest.mark.parametrize("command", ["", "   ", "vizdoom_nonexistent_test_command"])
 def test_empty_or_unknown_command_keeps_game_usable(game, command):
     ammo = game.get_game_variable(vzd.GameVariable.AMMO2)

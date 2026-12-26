@@ -24,24 +24,20 @@
 #include "ViZDoomSharedMemory.h"
 #include "ViZDoomExceptions.h"
 
+#include <utility>
+
 namespace vizdoom {
 
-    SharedMemory::SharedMemory(std::string name) : name(name) {
-        this->init();
-    }
+    SharedMemory::SharedMemory(std::string name) : name(std::move(name)) { this->init(); }
 
-    SharedMemory::~SharedMemory() {
-        this->close();
-    }
+    SharedMemory::~SharedMemory() { this->close(); }
 
     void SharedMemory::init() {
         try {
             this->sm = bip::shared_memory_object(bip::open_only, this->name.c_str(), bip::read_write);
-        }
-        catch(bip::interprocess_exception& ex) {
+        } catch (bip::interprocess_exception &ex) {
             throw SharedMemoryException(std::string("Failed to open shared memory: ") + std::string(ex.what()));
-        }
-        catch (...) {
+        } catch (...) {
             throw SharedMemoryException("Failed to open shared memory for unknown reason.");
         }
 
@@ -60,9 +56,8 @@ namespace vizdoom {
                     regionPtr->size = sizeof(SMGameState);
                     regionPtr->writeable = false;
                     this->mapRegion(regionPtr);
-                } else if (!regionPtr->address ||
-                           (regionPtr->offset != this->getGameState()->SM_REGION_OFFSET[i]
-                            && regionPtr->size != this->getGameState()->SM_REGION_SIZE[i])) {
+                } else if (!regionPtr->address || (regionPtr->offset != this->getGameState()->SM_REGION_OFFSET[i] &&
+                                                   regionPtr->size != this->getGameState()->SM_REGION_SIZE[i])) {
 
                     this->deleteRegion(regionPtr);
 
@@ -73,11 +68,9 @@ namespace vizdoom {
                     this->mapRegion(regionPtr);
                 }
             }
-        }
-        catch(bip::interprocess_exception& ex) {
+        } catch (bip::interprocess_exception &ex) {
             throw SharedMemoryException(std::string("Failed to map shared memory regions: ") + std::string(ex.what()));
-        }
-        catch (...) {
+        } catch (...) {
             throw SharedMemoryException("Failed to map shared memory regions for unknown reason.");
         }
 
@@ -85,14 +78,13 @@ namespace vizdoom {
             this->getGameState()->SM_REGION_SIZE[0] != sizeof(SMGameState) ||
             this->getGameState()->SM_REGION_SIZE[1] != sizeof(SMInputState))
             throw SharedMemoryException(
-                    "Memory size does not match the the expected size. Possible ViZDoom version mismatch.");
+                "Memory size does not match the the expected size. Possible ViZDoom version mismatch.");
     }
 
     void SharedMemory::mapRegion(SMRegion *regionPtr) {
         if (regionPtr->size) {
-            regionPtr->region = new bip::mapped_region(this->sm,
-                                                       regionPtr->writeable ? bip::read_write : bip::read_only,
-                                                       regionPtr->offset, regionPtr->size);
+            regionPtr->region = new bip::mapped_region(
+                this->sm, regionPtr->writeable ? bip::read_write : bip::read_only, regionPtr->offset, regionPtr->size);
 
             regionPtr->address = regionPtr->region->get_address();
         }
@@ -108,35 +100,22 @@ namespace vizdoom {
     }
 
     void SharedMemory::close() {
-        for (int i = 0; i < SM_REGION_COUNT; ++i) this->deleteRegion(&this->region[i]);
+        for (int i = 0; i < SM_REGION_COUNT; ++i)
+            this->deleteRegion(&this->region[i]);
         bip::shared_memory_object::remove(this->name.c_str());
     }
 
-    SMGameState *SharedMemory::getGameState() {
-        return static_cast<SMGameState *>(this->region[0].address);
-    }
+    SMGameState *SharedMemory::getGameState() { return static_cast<SMGameState *>(this->region[0].address); }
 
-    SMInputState *SharedMemory::getInputState() {
-        return static_cast<SMInputState *>(this->region[1].address);
-    }
+    SMInputState *SharedMemory::getInputState() { return static_cast<SMInputState *>(this->region[1].address); }
 
-    uint8_t *SharedMemory::getScreenBuffer() {
-        return static_cast<uint8_t *>(this->region[2].address);
-    }
+    uint8_t *SharedMemory::getScreenBuffer() { return static_cast<uint8_t *>(this->region[2].address); }
 
-    uint8_t *SharedMemory::getDepthBuffer() {
-        return static_cast<uint8_t *>(this->region[3].address);
-    }
+    uint8_t *SharedMemory::getDepthBuffer() { return static_cast<uint8_t *>(this->region[3].address); }
 
-    uint8_t *SharedMemory::getLabelsBuffer() {
-        return static_cast<uint8_t *>(this->region[4].address);
-    }
+    uint8_t *SharedMemory::getLabelsBuffer() { return static_cast<uint8_t *>(this->region[4].address); }
 
-    uint8_t *SharedMemory::getAutomapBuffer() {
-        return static_cast<uint8_t *>(this->region[5].address);
-    }
+    uint8_t *SharedMemory::getAutomapBuffer() { return static_cast<uint8_t *>(this->region[5].address); }
 
-    int16_t * SharedMemory::getAudioBuffer() {
-        return static_cast<int16_t *>(this->region[6].address);
-    }
-}
+    int16_t *SharedMemory::getAudioBuffer() { return static_cast<int16_t *>(this->region[6].address); }
+} // namespace vizdoom

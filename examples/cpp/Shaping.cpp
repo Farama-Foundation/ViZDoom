@@ -1,33 +1,30 @@
 #include "ViZDoom.h"
+#include <exception>
 #include <iostream>
+#include <random>
 #include <vector>
-#include <cstdlib>
-#include <ctime>
 #include <chrono>
 #include <thread>
 
-void sleep(unsigned int time){
-    std::this_thread::sleep_for(std::chrono::milliseconds(time));
-}
+void sleep(unsigned int time) { std::this_thread::sleep_for(std::chrono::milliseconds(time)); }
 
 using namespace vizdoom;
 
-int main(){
+int main() try {
 
     std::cout << "\n\nSHAPING EXAMPLE\n\n";
 
-
-    DoomGame *game = new DoomGame();
+    DoomGame game;
 
     // Health gathering scenario has scripted shaping reward.
-    game->loadConfig("../../scenarios/health_gathering.cfg");
+    game.loadConfig("../../scenarios/health_gathering.cfg");
 
-    game->setDoomGamePath("../../bin/freedoom2.wad");
-    //game->setDoomGamePath("../../bin/doom2.wad");      // Not provided with environment due to licences.
+    game.setDoomGamePath("../../bin/freedoom2.wad");
+    //game.setDoomGamePath("../../bin/doom2.wad");      // Not provided with environment due to licences.
 
-    game->setScreenResolution(RES_640X480);
+    game.setScreenResolution(RES_640X480);
 
-    game->init();
+    game.init();
 
     // Define some actions.
     std::vector<double> actions[3];
@@ -35,7 +32,8 @@ int main(){
     actions[1] = {0, 1, 0};
     actions[2] = {0, 0, 1};
 
-    std::srand(time(0));
+    std::mt19937 rng(std::random_device{}());
+    std::uniform_int_distribution<int> chooseAction(0, 2);
 
     int episodes = 10;
     unsigned int sleepTime = 28;
@@ -48,22 +46,23 @@ int main(){
         std::cout << "Episode #" << i + 1 << "\n";
 
         // Seed can be changed anytime. It will affect next episodes.
-        // game->setSeed(seed);
-        game->newEpisode();
+        // game.setSeed(seed);
+        game.newEpisode();
 
         lastTotalShapingReward = 0;
 
-        while (!game->isEpisodeFinished()) {
+        while (!game.isEpisodeFinished()) {
 
             // Get the state
-            GameStatePtr state = game->getState();
+            GameStatePtr state = game.getState();
 
             // Make random action and get reward
-            double reward = game->makeAction(actions[std::rand() % 3]);
+            double reward = game.makeAction(actions[chooseAction(rng)]);
 
             // Retrieve the shaping reward
-            int fixedShapingReward = game->getGameVariable(USER1);     // Get value of scripted variable
-            double shapingReward = doomFixedToDouble(shapingReward);   // If value is in DoomFixed format project it to double
+            int fixedShapingReward = game.getGameVariable(USER1); // Get value of scripted variable
+            double shapingReward =
+                doomFixedToDouble(fixedShapingReward); // If value is in DoomFixed format project it to double
             shapingReward = shapingReward - lastTotalShapingReward;
             lastTotalShapingReward += shapingReward;
 
@@ -73,17 +72,17 @@ int main(){
             std::cout << "Action shaping reward: " << shapingReward << "\n";
             std::cout << "=====================\n";
 
-            if(sleepTime) sleep(sleepTime);
-
+            if (sleepTime) sleep(sleepTime);
         }
 
         std::cout << "Episode finished.\n";
-        std::cout << "Total reward: " << game->getTotalReward() << "\n";
+        std::cout << "Total reward: " << game.getTotalReward() << "\n";
         std::cout << "************************\n";
-
     }
 
     // It will be done automatically in destructor but after close You can init it again with different settings.
-    game->close();
-    delete game;
+    game.close();
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return 1;
 }

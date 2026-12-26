@@ -1,0 +1,44 @@
+name: C++ lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  LLVM_VERSION: "22.1.8"
+
+jobs:
+  clang-format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python -m pip install "clang-format==$LLVM_VERSION"
+      - run: python scripts/lint_cpp.py format
+
+  clang-tidy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install clang-tidy and build dependencies
+        run: |
+          python -m pip install "clang-tidy==$LLVM_VERSION"
+          sudo apt-get update
+          sudo apt-get install -y cmake libboost-all-dev libsdl2-dev libopenal-dev
+      - run: python scripts/lint_cpp.py tidy
+        env:
+          CXX: clang++

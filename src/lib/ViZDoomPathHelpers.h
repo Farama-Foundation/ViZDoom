@@ -22,33 +22,33 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_PATHHELPERS_H__
-#define __VIZDOOM_PATHHELPERS_H__
+#ifndef VIZDOOM_PATHHELPERS_H_
+#define VIZDOOM_PATHHELPERS_H_
 
 #include <string>
 
 /* OSes */
 #ifdef __linux__
-    #define OS_LINUX
+#define OS_LINUX
 #elif _WIN32
-    #define OS_WIN
+#define OS_WIN
 #elif __APPLE__
-    #define OS_OSX
+#define OS_OSX
 #endif
 
 namespace vizdoom {
 
-    std::string fileExtension(std::string filePath);
+    std::string fileExtension(const std::string &filePath);
 
-    bool hasExtension(std::string filePath);
+    bool hasExtension(const std::string &filePath);
 
-    bool fileExists(std::string filePath);
+    bool fileExists(const std::string &filePath);
 
-    bool fileExistsAndCanBeRead(std::string filePath);
+    bool fileExistsAndCanBeRead(const std::string &filePath);
 
-    std::string relativePath(std::string relativePath, std::string basePath = "");
+    std::string relativePath(const std::string &relativePath, const std::string &basePath = "");
 
-    std::string checkFile(std::string filePath, std::string expectedExt = "");
+    std::string checkFile(std::string filePath, const std::string &expectedExt = "");
 
     std::string prepareFilePathArg(std::string filePath);
 
@@ -61,6 +61,6 @@ namespace vizdoom {
     std::string prepareLmpFilePath(std::string filePath);
 
     std::string getThisSharedObjectPath();
-}
+} // namespace vizdoom
 
 #endif

@@ -48,24 +48,24 @@
 #include "p_acs.h"
 #include "p_setup.h"
 
-EXTERN_CVAR (Int, viz_debug)
-EXTERN_CVAR (Bool, viz_nocheat)
-EXTERN_CVAR (Int, viz_screen_format)
-EXTERN_CVAR (Bool, viz_depth)
-EXTERN_CVAR (Bool, viz_labels)
-EXTERN_CVAR (Bool, viz_automap)
-EXTERN_CVAR (Bool, viz_objects)
-EXTERN_CVAR (Bool, viz_sectors)
-EXTERN_CVAR (Bool, viz_soft_audio)
-EXTERN_CVAR (Bool, viz_reset_audio_on_map_change)
-EXTERN_CVAR (Bool, viz_loop_map)
-EXTERN_CVAR (Bool, viz_override_player)
-EXTERN_CVAR (Bool, viz_spectator)
-EXTERN_CVAR (Int, viz_afk_timeout)
-EXTERN_CVAR (Float, timelimit)
-EXTERN_CVAR (Bool, viz_notifications)
-EXTERN_CVAR (Int, viz_notifications_tics)
-EXTERN_CVAR (String, snd_backend)
+EXTERN_CVAR(Int, viz_debug)
+EXTERN_CVAR(Bool, viz_nocheat)
+EXTERN_CVAR(Int, viz_screen_format)
+EXTERN_CVAR(Bool, viz_depth)
+EXTERN_CVAR(Bool, viz_labels)
+EXTERN_CVAR(Bool, viz_automap)
+EXTERN_CVAR(Bool, viz_objects)
+EXTERN_CVAR(Bool, viz_sectors)
+EXTERN_CVAR(Bool, viz_soft_audio)
+EXTERN_CVAR(Bool, viz_reset_audio_on_map_change)
+EXTERN_CVAR(Bool, viz_loop_map)
+EXTERN_CVAR(Bool, viz_override_player)
+EXTERN_CVAR(Bool, viz_spectator)
+EXTERN_CVAR(Int, viz_afk_timeout)
+EXTERN_CVAR(Float, timelimit)
+EXTERN_CVAR(Bool, viz_notifications)
+EXTERN_CVAR(Int, viz_notifications_tics)
+EXTERN_CVAR(String, snd_backend)
 
 VIZGameState *vizGameStateSM = NULL;
 VIZPlayerLogger vizPlayerLogger[VIZ_MAX_PLAYERS];
@@ -75,23 +75,23 @@ std::vector<VIZTicNotifications> vizNotifications;
 /* Logger functions */
 /*--------------------------------------------------------------------------------------------------------------------*/
 
-void VIZ_LogNotification(int gametic, const char *message){
-    if(!*viz_notifications || gamestate != GS_LEVEL) return;
+void VIZ_LogNotification(int gametic, const char *message) {
+    if (!*viz_notifications || gamestate != GS_LEVEL) return;
 
-    if(vizNotifications.empty() || vizNotifications.back().gametic != gametic) {
+    if (vizNotifications.empty() || vizNotifications.back().gametic != gametic) {
         vizNotifications.push_back({gametic, {message}});
     } else {
         vizNotifications.back().messages.push_back(message);
     }
 }
 
-void VIZ_LogDmg(AActor *target, AActor *inflictor, AActor *source, int amount){
-    if(amount < 0) return;
-    if(amount > 1000) return; // ignore things like telefrags
+void VIZ_LogDmg(AActor *target, AActor *inflictor, AActor *source, int amount) {
+    if (amount < 0) return;
+    if (amount > 1000) return; // ignore things like telefrags
 
     //printf("%s - %d -> %s (%d)\n", source->GetClass()->TypeName.GetChars(), amount, target->GetClass()->TypeName.GetChars(), target->health);
 
-    if(netgame || multiplayer) {
+    if (netgame || multiplayer) {
         for (size_t i = 0; i < VIZ_MAX_PLAYERS; ++i) {
             if (players[i].mo == target) {
                 vizPlayerLogger[i].dmgTaken += amount;
@@ -106,13 +106,12 @@ void VIZ_LogDmg(AActor *target, AActor *inflictor, AActor *source, int amount){
                 ++vizPlayerLogger[i].hitCount;
             }
         }
-    }
-    else{
-        if(VIZ_PLAYER.mo == target){
+    } else {
+        if (VIZ_PLAYER.mo == target) {
             vizPlayerLogger[VIZ_PLAYER_NUM].dmgTaken += amount;
             ++vizPlayerLogger[VIZ_PLAYER_NUM].hitsTaken;
 
-            if(target == source){ // || target == inflictor){
+            if (target == source) { // || target == inflictor){
                 vizPlayerLogger[VIZ_PLAYER_NUM].selfInflictedDamege += amount;
                 ++vizPlayerLogger[VIZ_PLAYER_NUM].selfHitCount;
             }
@@ -120,7 +119,7 @@ void VIZ_LogDmg(AActor *target, AActor *inflictor, AActor *source, int amount){
             //printf("dt: %d, ht: %d, dc: %d, hc: %d\n", vizPlayerLogger[VIZ_PLAYER_NUM].dmgTaken, vizPlayerLogger[VIZ_PLAYER_NUM].hitsTaken, vizPlayerLogger[VIZ_PLAYER_NUM].dmgCount, vizPlayerLogger[VIZ_PLAYER_NUM].hitCount);
         }
 
-        else if(VIZ_PLAYER.mo == source){
+        else if (VIZ_PLAYER.mo == source) {
             vizPlayerLogger[VIZ_PLAYER_NUM].dmgCount += amount;
             ++vizPlayerLogger[VIZ_PLAYER_NUM].hitCount;
 
@@ -129,125 +128,104 @@ void VIZ_LogDmg(AActor *target, AActor *inflictor, AActor *source, int amount){
     }
 }
 
-
 /* Helper functions */
 /*--------------------------------------------------------------------------------------------------------------------*/
 
-template<typename T>
-inline T VIZ_FixedToReal(fixed_t fixed){
-    return static_cast<T>(fixed) / 65536.0;
-}
+template <typename T> inline T VIZ_FixedToReal(fixed_t fixed) { return static_cast<T>(fixed) / 65536.0; }
 
-inline float VIZ_FixedToFloat(fixed_t fixed){
-    return static_cast<float>(fixed) / 65536.0;
-}
+inline float VIZ_FixedToFloat(fixed_t fixed) { return static_cast<float>(fixed) / 65536.0; }
 
-inline double VIZ_FixedToDouble(fixed_t fixed){
-    return static_cast<double>(fixed) / 65536.0;
-}
+inline double VIZ_FixedToDouble(fixed_t fixed) { return static_cast<double>(fixed) / 65536.0; }
 
-template<typename T>
-inline T VIZ_AngleToReal(angle_t angle){
-    return static_cast<T>(angle) / ANGLE_MAX * 360.0;
-}
+template <typename T> inline T VIZ_AngleToReal(angle_t angle) { return static_cast<T>(angle) / ANGLE_MAX * 360.0; }
 
-inline float  VIZ_AngleToFloat(angle_t angle) {
-    return static_cast<float>(angle) / ANGLE_MAX * 360.0;
-}
+inline float VIZ_AngleToFloat(angle_t angle) { return static_cast<float>(angle) / ANGLE_MAX * 360.0; }
 
-inline double VIZ_AngleToDouble(angle_t angle) {
-    return static_cast<double>(angle) / ANGLE_MAX * 360.0;
-}
+inline double VIZ_AngleToDouble(angle_t angle) { return static_cast<double>(angle) / ANGLE_MAX * 360.0; }
 
-template<typename T>
-inline T VIZ_PitchToReal(fixed_t pitch) {
+template <typename T> inline T VIZ_PitchToReal(fixed_t pitch) {
     return static_cast<T>(pitch) / 32768.0 * 180.0 / 65536.0;
 }
 
-inline float VIZ_PitchToFloat(fixed_t pitch) {
-    return static_cast<float>(pitch) / 32768.0 * 180.0 / 65536.0;
-}
+inline float VIZ_PitchToFloat(fixed_t pitch) { return static_cast<float>(pitch) / 32768.0 * 180.0 / 65536.0; }
 
-inline double VIZ_PitchToDouble(fixed_t pitch) {
-    return static_cast<double>(pitch) / 32768.0 * 180.0 / 65536.0;
-}
+inline double VIZ_PitchToDouble(fixed_t pitch) { return static_cast<double>(pitch) / 32768.0 * 180.0 / 65536.0; }
 
-int VIZ_CheckItem(FName name) {
-    if(VIZ_PLAYER.mo != NULL) {
+int VIZ_CheckItem(const FName &name) {
+    if (VIZ_PLAYER.mo != NULL) {
         AInventory *item = VIZ_PLAYER.mo->FindInventory(name);
-        if(item != NULL) return item->Amount;
+        if (item != NULL) return item->Amount;
     }
     return 0;
 }
 
 int VIZ_CheckItem(const PClass *type) {
-    if(VIZ_PLAYER.mo != NULL) {
+    if (VIZ_PLAYER.mo != NULL) {
         AInventory *item = VIZ_PLAYER.mo->FindInventory(type);
         if (item != NULL) return item->Amount;
     }
     return 0;
 }
 
-int VIZ_CheckWeaponAmmo(AWeapon* weapon){
-    if(weapon != NULL) return VIZ_CheckItem(weapon->AmmoType1);
+int VIZ_CheckWeaponAmmo(AWeapon *weapon) {
+    if (weapon != NULL) return VIZ_CheckItem(weapon->AmmoType1);
     return -1;
 }
 
-int VIZ_CheckSelectedWeapon(){
+int VIZ_CheckSelectedWeapon() {
 
-    if(VIZ_PLAYER.ReadyWeapon == NULL) return -1;
+    if (VIZ_PLAYER.ReadyWeapon == NULL) return -1;
 
     const PClass *type1 = VIZ_PLAYER.ReadyWeapon->GetClass();
-    if(type1 == NULL) return -1;
+    if (type1 == NULL) return -1;
 
-    for(int i=0; i< VIZ_GV_SLOTS_SIZE; ++i){
-        for(int j = 0; j < VIZ_PLAYER.weapons.Slots[i].Size(); ++j){
+    for (int i = 0; i < VIZ_GV_SLOTS_SIZE; ++i) {
+        for (int j = 0; j < VIZ_PLAYER.weapons.Slots[i].Size(); ++j) {
             const PClass *type2 = VIZ_PLAYER.weapons.Slots[i].GetWeapon(j);
             //if(strcmp(type1->TypeName.GetChars(), type2->TypeName.GetChars()) == 0) return i;
-            if(type1 == type2) return i;
+            if (type1 == type2) return i;
         }
     }
 
     return -1;
 }
 
-int VIZ_CheckSelectedWeaponAmmo(){
-    return VIZ_CheckWeaponAmmo(VIZ_PLAYER.ReadyWeapon);
-}
+int VIZ_CheckSelectedWeaponAmmo() { return VIZ_CheckWeaponAmmo(VIZ_PLAYER.ReadyWeapon); }
 
-int VIZ_CheckSlotAmmo(unsigned int slot){
-    if(VIZ_PLAYER.weapons.Slots[slot].Size() <= 0) return 0;
+int VIZ_CheckSlotAmmo(unsigned int slot) {
+    if (VIZ_PLAYER.weapons.Slots[slot].Size() <= 0) return 0;
 
     const PClass *typeWeapon = VIZ_PLAYER.weapons.Slots[slot].GetWeapon(0);
-    AWeapon *weapon = (AWeapon*) typeWeapon->CreateNew();
+    AWeapon *weapon = (AWeapon *)typeWeapon->CreateNew();
     //AWeapon *weapon = (AWeapon*)VIZ_PLAYER.mo->FindInventory(type);
-    if (weapon != NULL){
+    if (weapon != NULL) {
         const PClass *typeAmmo = weapon->AmmoType1;
         weapon->Destroy();
         return VIZ_CheckItem(typeAmmo);
-    }
-    else return 0;
+    } else
+        return 0;
 }
 
-int VIZ_CheckSlotWeapons(unsigned int slot){
+int VIZ_CheckSlotWeapons(unsigned int slot) {
     int inSlot = 0;
-    for(int i = 0; i < VIZ_PLAYER.weapons.Slots[slot].Size(); ++i){
+    for (int i = 0; i < VIZ_PLAYER.weapons.Slots[slot].Size(); ++i) {
         const PClass *type = VIZ_PLAYER.weapons.Slots[slot].GetWeapon(i);
         inSlot += VIZ_CheckItem(type);
     }
     return inSlot;
 }
 
-void VIZ_CopyActorName(AActor* actor, char* name) {
+void VIZ_CopyActorName(AActor *actor, char *name) {
     //if(actor->health <= 0 || (actor->flags & MF_CORPSE) || (actor->flags6 & MF6_KILLED)) {
     if ((actor->flags & MF_CORPSE) || (actor->flags6 & MF6_KILLED)) {
         strncpy(name, "Dead", VIZ_MAX_NAME_LEN);
         strncpy(name + 4, actor->GetClass()->TypeName.GetChars(), VIZ_MAX_NAME_LEN - 5);
-    } else strncpy(name, actor->GetClass()->TypeName.GetChars(), VIZ_MAX_NAME_LEN - 1);
+    } else
+        strncpy(name, actor->GetClass()->TypeName.GetChars(), VIZ_MAX_NAME_LEN - 1);
     name[VIZ_MAX_NAME_LEN - 1] = '\0';
 }
 
-static void VIZ_CopyActorInfo(AActor* actor, char* name, char* category) {
+static void VIZ_CopyActorInfo(AActor *actor, char *name, char *category) {
     const PClass *actorClass = actor->GetClass();
 
     // Handle DehackedPickup names exactly like labels extraction.
@@ -302,28 +280,26 @@ static void VIZ_CopyActorInfo(AActor* actor, char* name, char* category) {
     category[VIZ_MAX_NAME_LEN - 1] = '\0';
 }
 
-inline unsigned int VIZ_GetActorId(AActor* actor){
-    if(actor->viz_id == -1) {
+inline unsigned int VIZ_GetActorId(AActor *actor) {
+    if (actor->viz_id == -1) {
         actor->viz_id = vizUniqueObjectsCount++;
     }
     return actor->viz_id;
 }
 
-
 /* Main functions */
 /*--------------------------------------------------------------------------------------------------------------------*/
 
-void VIZ_GameStateInit(){
+void VIZ_GameStateInit() {
 
     try {
-        VIZSMRegion* gameStateRegion = &VIZ_SM_GAMESTATE;
+        VIZSMRegion *gameStateRegion = &VIZ_SM_GAMESTATE;
         VIZ_SMCreateRegion(gameStateRegion, false, 0, sizeof(VIZGameState));
         vizGameStateSM = static_cast<VIZGameState *>(gameStateRegion->address);
 
         VIZ_DebugMsg(1, VIZ_FUNC, "gameStateOffset: %zu, gameStateSize: %zu", gameStateRegion->offset,
                      sizeof(VIZGameState));
-    }
-    catch(bip::interprocess_exception &ex){
+    } catch (bip::interprocess_exception &ex) {
         VIZ_Error(VIZ_FUNC, "Failed to create game state.");
     }
 
@@ -336,13 +312,13 @@ void VIZ_GameStateInit(){
     vizGameStateSM->PLAYER_HAS_ACTOR = false;
     vizGameStateSM->PLAYER_DEAD = true;
 
-    for(int i = 0; i < 9; ++i){
+    for (int i = 0; i < 9; ++i) {
         vizGameStateSM->PLAYER_MOVEMENT[i] = 0;
     }
 }
 
-void VIZ_GameStateSMUpdate(){
-    if(!vizGameStateSM) return;
+void VIZ_GameStateSMUpdate() {
+    if (!vizGameStateSM) return;
 
     vizGameStateSM->SM_SIZE = vizSMSize;
 
@@ -357,22 +333,26 @@ void VIZ_GameStateSMUpdate(){
     vizGameStateSM->AUTOMAP = *viz_automap;
     vizGameStateSM->OBJECTS = *viz_objects;
     vizGameStateSM->SECTORS = *viz_sectors;
-    vizGameStateSM->OPENAL_SOUND = ((stricmp(snd_backend, "openal") == 0) && GSnd && GSnd->IsValid() && !GSnd->IsNull());
+    vizGameStateSM->OPENAL_SOUND =
+        ((stricmp(snd_backend, "openal") == 0) && GSnd && GSnd->IsValid() && !GSnd->IsNull());
     vizGameStateSM->AUDIO_BUFFER = *viz_soft_audio && vizGameStateSM->OPENAL_SOUND;
     vizGameStateSM->NOTIFICATIONS = *viz_notifications;
 
-    for(int i = 0; i < VIZ_SM_REGION_COUNT; ++i){
+    for (int i = 0; i < VIZ_SM_REGION_COUNT; ++i) {
         vizGameStateSM->SM_REGION_OFFSET[i] = vizSMRegion[i].offset;
         vizGameStateSM->SM_REGION_SIZE[i] = vizSMRegion[i].size;
         vizGameStateSM->SM_REGION_WRITEABLE[i] = vizSMRegion[i].writeable;
     }
 }
 
-void VIZ_GameStateTic(){
-    if(!vizGameStateSM) return;
+void VIZ_GameStateTic() {
+    if (!vizGameStateSM) return;
 
-    VIZ_DebugMsg(2, VIZ_FUNC, "netgame: %d, multiplayer: %d, recording: %d, playback: %d, in_level: %d, map_tic: %d, map_ticlimit: %d",
-                    netgame, multiplayer, demorecording, demoplayback, gamestate == GS_LEVEL, level.maptime, timelimit * TICRATE * 60);
+    VIZ_DebugMsg(
+        2, VIZ_FUNC,
+        "netgame: %d, multiplayer: %d, recording: %d, playback: %d, in_level: %d, map_tic: %d, map_ticlimit: %d",
+        netgame, multiplayer, demorecording, demoplayback, gamestate == GS_LEVEL, level.maptime,
+        timelimit * TICRATE * 60);
 
     vizGameStateSM->GAME_TIC = (unsigned int)gametic;
     vizGameStateSM->GAME_STATE = gamestate;
@@ -392,22 +372,21 @@ void VIZ_GameStateTic(){
 
     bool prevDead = vizGameStateSM->PLAYER_DEAD;
 
-    if(VIZ_PLAYER.mo != NULL) {
+    if (VIZ_PLAYER.mo != NULL) {
         vizGameStateSM->PLAYER_HAS_ACTOR = true;
         vizGameStateSM->PLAYER_DEAD = VIZ_PLAYER.playerstate == PST_DEAD || VIZ_PLAYER.mo->health <= 0;
-    }
-    else {
+    } else {
         vizGameStateSM->PLAYER_HAS_ACTOR = false;
         vizGameStateSM->PLAYER_DEAD = true;
     }
 
-    if(vizGameStateSM->PLAYER_DEAD && !prevDead) ++vizGameStateSM->PLAYER_DEATHCOUNT;
+    if (vizGameStateSM->PLAYER_DEAD && !prevDead) ++vizGameStateSM->PLAYER_DEATHCOUNT;
 
     vizGameStateSM->PLAYER_READY_TO_RESPAWN = VIZ_PLAYER.playerstate == PST_REBORN;
 }
 
-void VIZ_GameStateUpdate(){
-    if(!vizGameStateSM) return;
+void VIZ_GameStateUpdate() {
+    if (!vizGameStateSM) return;
 
     VIZ_GameStateUpdateVariables();
 
@@ -419,14 +398,15 @@ void VIZ_GameStateUpdate(){
     if (*viz_notifications) VIZ_GameStateUpdateNotifications();
 }
 
-void VIZ_GameStateUpdateVariables(){
+void VIZ_GameStateUpdateVariables() {
 
     // Reward and ACS vars
-    for(int i = 0; i < VIZ_GV_USER_COUNT; ++i) vizGameStateSM->MAP_USER_VARS[i] = ACS_GlobalVars[i+1];
+    for (int i = 0; i < VIZ_GV_USER_COUNT; ++i)
+        vizGameStateSM->MAP_USER_VARS[i] = ACS_GlobalVars[i + 1];
     vizGameStateSM->MAP_REWARD = ACS_GlobalVars[0];
 
     // Player position GameVariables
-    if(VIZ_PLAYER.mo != NULL && !*viz_nocheat) {
+    if (VIZ_PLAYER.mo != NULL && !*viz_nocheat) {
         vizGameStateSM->PLAYER_MOVEMENT[0] = VIZ_FixedToDouble(VIZ_PLAYER.mo->__pos.x); //X()
         vizGameStateSM->PLAYER_MOVEMENT[1] = VIZ_FixedToDouble(VIZ_PLAYER.mo->__pos.y); //Y()
         vizGameStateSM->PLAYER_MOVEMENT[2] = VIZ_FixedToDouble(VIZ_PLAYER.mo->__pos.z); //Z()
@@ -439,10 +419,11 @@ void VIZ_GameStateUpdateVariables(){
         vizGameStateSM->PLAYER_MOVEMENT[9] = VIZ_FixedToDouble(VIZ_PLAYER.mo->velz);
     }
 
-    if(VIZ_PLAYER.camera != NULL && !*viz_nocheat) {
+    if (VIZ_PLAYER.camera != NULL && !*viz_nocheat) {
         vizGameStateSM->CAMERA[0] = VIZ_FixedToDouble(VIZ_PLAYER.camera->__pos.x); //X()
         vizGameStateSM->CAMERA[1] = VIZ_FixedToDouble(VIZ_PLAYER.camera->__pos.y); //Y()
-        vizGameStateSM->CAMERA[2] = VIZ_FixedToDouble(VIZ_PLAYER.viewz); //VIZ_FixedToDouble(VIZ_PLAYER.camera->__pos.z); //Z()
+        vizGameStateSM->CAMERA[2] =
+            VIZ_FixedToDouble(VIZ_PLAYER.viewz); //VIZ_FixedToDouble(VIZ_PLAYER.camera->__pos.z); //Z()
         vizGameStateSM->CAMERA[3] = VIZ_AngleToDouble(VIZ_PLAYER.camera->angle);
         vizGameStateSM->CAMERA[4] = VIZ_PitchToDouble(VIZ_PLAYER.camera->pitch);
         vizGameStateSM->CAMERA[5] = VIZ_AngleToDouble(VIZ_PLAYER.camera->roll);
@@ -453,7 +434,7 @@ void VIZ_GameStateUpdateVariables(){
 
     // Other
     int killed_players = 0;
-    for (int i = 0; i < VIZ_MAX_PLAYERS; ++i){
+    for (int i = 0; i < VIZ_MAX_PLAYERS; ++i) {
         if (i != VIZ_PLAYER_NUM) killed_players += VIZ_PLAYER.frags[i];
     }
     vizGameStateSM->MAP_KILLCOUNT = level.killed_monsters;
@@ -470,8 +451,9 @@ void VIZ_GameStateUpdateVariables(){
     vizGameStateSM->PLAYER_ON_GROUND = VIZ_PLAYER.onground;
 
     if (vizGameStateSM->PLAYER_HAS_ACTOR) vizGameStateSM->PLAYER_HEALTH = VIZ_PLAYER.mo->health;
-        //else vizGameStateSM->PLAYER_HEALTH = VIZ_PLAYER.health;
-    else vizGameStateSM->PLAYER_HEALTH = 0;
+    //else vizGameStateSM->PLAYER_HEALTH = VIZ_PLAYER.health;
+    else
+        vizGameStateSM->PLAYER_HEALTH = 0;
 
     vizGameStateSM->PLAYER_ARMOR = VIZ_CheckItem(NAME_BasicArmor);
 
@@ -493,26 +475,27 @@ void VIZ_GameStateUpdateVariables(){
     vizGameStateSM->PLAYER_NUMBER = (unsigned int)VIZ_PLAYER_NUM;
     vizGameStateSM->PLAYER_COUNT = 1;
 
-    if(netgame || multiplayer){
+    if (netgame || multiplayer) {
         vizGameStateSM->PLAYER_COUNT = 0;
 
-        for (size_t i = 0; i < VIZ_MAX_PLAYERS; ++i){
-            if(playeringame[i]){
+        for (size_t i = 0; i < VIZ_MAX_PLAYERS; ++i) {
+            if (playeringame[i]) {
                 ++vizGameStateSM->PLAYER_COUNT;
                 vizGameStateSM->PLAYER_N_IN_GAME[i] = true;
                 strncpy(vizGameStateSM->PLAYER_N_NAME[i], players[i].userinfo.GetName(), MAXPLAYERNAME);
                 vizGameStateSM->PLAYER_N_NAME[i][MAXPLAYERNAME] = '\0';
                 vizGameStateSM->PLAYER_N_FRAGCOUNT[i] = players[i].fragcount;
-                if(players[i].cmd.ucmd.buttons != 0)
+                if (players[i].cmd.ucmd.buttons != 0)
                     vizGameStateSM->PLAYER_N_LAST_ACTION_TIC[i] = (unsigned int)gametic;
-                if(level.maptime >= viz_afk_timeout * 35
-                   && vizGameStateSM->PLAYER_N_LAST_ACTION_TIC[i] < (unsigned int)(level.maptime - *viz_afk_timeout * 35)
-                   && !players[i].userinfo.GetSpectator())
+                if (level.maptime >= viz_afk_timeout * 35 &&
+                    vizGameStateSM->PLAYER_N_LAST_ACTION_TIC[i] <
+                        (unsigned int)(level.maptime - *viz_afk_timeout * 35) &&
+                    !players[i].userinfo.GetSpectator())
                     vizGameStateSM->PLAYER_N_AFK[i] = true;
-                else vizGameStateSM->PLAYER_N_AFK[i] = false;
+                else
+                    vizGameStateSM->PLAYER_N_AFK[i] = false;
                 vizGameStateSM->PLAYER_N_LAST_KILL_TIC[i] = players[i].lastkilltime;
-            }
-            else{
+            } else {
                 vizGameStateSM->PLAYER_N_IN_GAME[i] = false;
                 vizGameStateSM->PLAYER_N_FRAGCOUNT[i] = 0;
                 vizGameStateSM->PLAYER_N_AFK[i] = false;
@@ -523,26 +506,26 @@ void VIZ_GameStateUpdateVariables(){
     }
 }
 
-void VIZ_GameStateUpdateLabels(){
+void VIZ_GameStateUpdateLabels() {
 
     unsigned int labelCount = 0;
-    if(vizLabels != NULL){
+    if (vizLabels != NULL) {
 
         VIZ_DebugMsg(4, VIZ_FUNC, "number of sprites: %d", gametic, vizLabels->getSprites().size());
 
         //TODO sort vizLabels->sprites
 
-        for(auto& sprite : vizLabels->sprites){
-            if(sprite.labeled && sprite.pointCount > 0){
+        for (auto &sprite : vizLabels->sprites) {
+            if (sprite.labeled && sprite.pointCount > 0) {
                 VIZLabel *vizLabel = &vizGameStateSM->LABEL[labelCount++];
                 vizLabel->objectId = VIZ_GetActorId(sprite.actor);
                 vizLabel->value = sprite.label;
                 VIZ_CopyActorInfo(sprite.actor, vizLabel->objectName, vizLabel->objectCategory);
 
-                if(sprite.minX >= vizGameStateSM->SCREEN_WIDTH) sprite.minX = vizGameStateSM->SCREEN_WIDTH - 1;
-                if(sprite.minY >= vizGameStateSM->SCREEN_HEIGHT) sprite.minY = vizGameStateSM->SCREEN_HEIGHT - 1;
-                if(sprite.maxX >= vizGameStateSM->SCREEN_WIDTH) sprite.maxX = vizGameStateSM->SCREEN_WIDTH - 1;
-                if(sprite.maxY >= vizGameStateSM->SCREEN_HEIGHT) sprite.maxY = vizGameStateSM->SCREEN_HEIGHT - 1;
+                if (sprite.minX >= vizGameStateSM->SCREEN_WIDTH) sprite.minX = vizGameStateSM->SCREEN_WIDTH - 1;
+                if (sprite.minY >= vizGameStateSM->SCREEN_HEIGHT) sprite.minY = vizGameStateSM->SCREEN_HEIGHT - 1;
+                if (sprite.maxX >= vizGameStateSM->SCREEN_WIDTH) sprite.maxX = vizGameStateSM->SCREEN_WIDTH - 1;
+                if (sprite.maxY >= vizGameStateSM->SCREEN_HEIGHT) sprite.maxY = vizGameStateSM->SCREEN_HEIGHT - 1;
 
                 vizLabel->position[0] = sprite.minX;
                 vizLabel->position[1] = sprite.minY;
@@ -560,16 +543,16 @@ void VIZ_GameStateUpdateLabels(){
                 vizLabel->objectPosition[7] = VIZ_FixedToDouble(sprite.actor->vely);
                 vizLabel->objectPosition[8] = VIZ_FixedToDouble(sprite.actor->velz);
 
-                VIZ_DebugMsg(4, VIZ_FUNC, "labelCount: %d, objectId: %d, objectName: %s, value %d",
-                                labelCount, vizLabel->objectId, vizLabel->objectName, vizLabel->value);
+                VIZ_DebugMsg(4, VIZ_FUNC, "labelCount: %d, objectId: %d, objectName: %s, value %d", labelCount,
+                             vizLabel->objectId, vizLabel->objectName, vizLabel->value);
             }
-            if(labelCount >= VIZ_MAX_LABELS) break;
+            if (labelCount >= VIZ_MAX_LABELS) break;
         }
     }
     vizGameStateSM->LABEL_COUNT = labelCount;
 }
 
-void VIZ_GameStateUpdateObjects(){
+void VIZ_GameStateUpdateObjects() {
     unsigned int objectCount = 0;
 
     // Iterate over sectors
@@ -578,7 +561,7 @@ void VIZ_GameStateUpdateObjects(){
 
         // Handle all things in sector
         for (AActor *actor = sector->thinglist; actor != NULL; actor = actor->snext) {
-            if(objectCount >= VIZ_MAX_OBJECTS) break;
+            if (objectCount >= VIZ_MAX_OBJECTS) break;
             VIZObject *vizObject = &vizGameStateSM->OBJECT[objectCount++];
 
             vizObject->id = VIZ_GetActorId(actor);
@@ -596,17 +579,17 @@ void VIZ_GameStateUpdateObjects(){
 
             VIZ_DebugMsg(4, VIZ_FUNC, "objectCount: %d, id: %d, name: %s", objectCount, vizObject->id, vizObject->name);
         }
-        if(objectCount >= VIZ_MAX_OBJECTS) break;
+        if (objectCount >= VIZ_MAX_OBJECTS) break;
     }
 
     vizGameStateSM->OBJECT_COUNT = objectCount;
 }
 
-void VIZ_GameStateUpdateSectors(){
+void VIZ_GameStateUpdateSectors() {
     std::unordered_map<line_t *, int> lineIds(numlines);
 
     unsigned int lineCount = 0;
-    for(int i = 0; i < numlines; ++i){
+    for (int i = 0; i < numlines; ++i) {
         line_t *line = &lines[i];
         VIZLine *vizLine = &vizGameStateSM->LINE[lineCount++];
 
@@ -619,12 +602,12 @@ void VIZ_GameStateUpdateSectors(){
         //vizLine->backSector = sectorIds[line->backsector];
 
         lineIds.insert({line, i});
-        vizLine->isBlocking = (line->flags & (ML_BLOCKING|ML_BLOCKEVERYTHING|ML_BLOCK_PLAYERS));
+        vizLine->isBlocking = (line->flags & (ML_BLOCKING | ML_BLOCKEVERYTHING | ML_BLOCK_PLAYERS));
 
-        VIZ_DebugMsg(4, VIZ_FUNC, "line: %d, position: (%f, %f), (%f, %f), isBlocking: %d",
-                i, vizLine->position[0], vizLine->position[1], vizLine->position[2], vizLine->position[3], vizLine->isBlocking);
+        VIZ_DebugMsg(4, VIZ_FUNC, "line: %d, position: (%f, %f), (%f, %f), isBlocking: %d", i, vizLine->position[0],
+                     vizLine->position[1], vizLine->position[2], vizLine->position[3], vizLine->isBlocking);
 
-        if(lineCount >= VIZ_MAX_LINES) break;
+        if (lineCount >= VIZ_MAX_LINES) break;
     }
 
     VIZ_DebugMsg(4, VIZ_FUNC, "lineCount: %d, numlines: %d", lineCount, numlines);
@@ -632,7 +615,7 @@ void VIZ_GameStateUpdateSectors(){
     vizGameStateSM->LINE_COUNT = lineCount;
 
     unsigned int sectorCount = 0;
-    for(int i = 0; i < numsectors; ++i){
+    for (int i = 0; i < numsectors; ++i) {
         sector_t *sector = &sectors[i];
         VIZSector *vizSector = &vizGameStateSM->SECTOR[sectorCount++];
 
@@ -641,13 +624,13 @@ void VIZ_GameStateUpdateSectors(){
         vizSector->floorHeight = -VIZ_FixedToDouble(sector->floorplane.d);
 
         unsigned int sectorLineCount = 0;
-        for(int l = 0; l < sector->linecount && sectorLineCount < VIZ_MAX_SECTOR_LINES; ++l){
+        for (int l = 0; l < sector->linecount && sectorLineCount < VIZ_MAX_SECTOR_LINES; ++l) {
             line_t *line = sector->lines[l];
             vizSector->lines[sectorLineCount++] = lineIds[line];
         }
         vizSector->lineCount = sectorLineCount;
 
-        if(sectorCount >= VIZ_MAX_SECTORS) break;
+        if (sectorCount >= VIZ_MAX_SECTORS) break;
     }
 
     VIZ_DebugMsg(4, VIZ_FUNC, "sectorCount: %d, numsectors: %d", sectorCount, numsectors);
@@ -655,12 +638,13 @@ void VIZ_GameStateUpdateSectors(){
     vizGameStateSM->SECTOR_COUNT = sectorCount;
 }
 
-void VIZ_GameStateUpdateNotifications(){
-    if(!vizGameStateSM) return;
+void VIZ_GameStateUpdateNotifications() {
+    if (!vizGameStateSM) return;
 
     int bufferStartTic = gametic - *viz_notifications_tics;
 
-    VIZ_DebugMsg(4, VIZ_FUNC, "gametic: %d, bufferStartTic: %d, number of tics in notifications: %d", gametic, bufferStartTic, vizNotifications.size());
+    VIZ_DebugMsg(4, VIZ_FUNC, "gametic: %d, bufferStartTic: %d, number of tics in notifications: %d", gametic,
+                 bufferStartTic, vizNotifications.size());
 
     // Update the notifications buffer
     // Remove old notifications from the list
@@ -668,19 +652,21 @@ void VIZ_GameStateUpdateNotifications(){
     int notificationCount = 0;
     if (!vizNotifications.empty()) {
         int toRemove = 0;
-        for (const auto& notification : vizNotifications) {
+        for (const auto &notification : vizNotifications) {
             if (notification.gametic >= bufferStartTic && notification.gametic >= level.starttime) {
-                for (const auto& message : notification.messages) {
+                for (const auto &message : notification.messages) {
                     newNotificationsBuffer += message;
                     if (newNotificationsBuffer.back() != '\n') newNotificationsBuffer += '\n';
                     ++notificationCount;
                 }
-            } else ++toRemove;
+            } else
+                ++toRemove;
         }
         if (toRemove > 0) vizNotifications.erase(vizNotifications.begin(), vizNotifications.begin() + toRemove);
     }
 
-    VIZ_DebugMsg(4, VIZ_FUNC, "notifications buffer length: %d, notification count: %d, notifications: %s", newNotificationsBuffer.length(), notificationCount, newNotificationsBuffer.c_str());
+    VIZ_DebugMsg(4, VIZ_FUNC, "notifications buffer length: %d, notification count: %d, notifications: %s",
+                 newNotificationsBuffer.length(), notificationCount, newNotificationsBuffer.c_str());
 
     // Copy the notifications buffer to shared memory, ensuring it's truncated if too long.
     if (newNotificationsBuffer.length() >= VIZ_MAX_NOTIFICATIONS_CHARS) {
@@ -696,8 +682,8 @@ void VIZ_GameStateUpdateNotifications(){
     vizGameStateSM->NOTIFICATIONS_TEXT[VIZ_MAX_NOTIFICATIONS_CHARS - 1] = '\0';
 }
 
-void VIZ_GameStateLoadLevel(bool restoringSave){
-    if(!vizGameStateSM) return;
+void VIZ_GameStateLoadLevel(bool restoringSave) {
+    if (!vizGameStateSM) return;
 
     if (!restoringSave) {
         vizGameStateSM->PLAYER_DEATHCOUNT = 0;
@@ -717,10 +703,10 @@ void VIZ_GameStateLoadLevel(bool restoringSave){
     VIZ_ClearAudioBuffer();
 }
 
-void VIZ_GameStateInitNew(){
-    if(!vizGameStateSM) return;
+void VIZ_GameStateInitNew() {
+    if (!vizGameStateSM) return;
 
-    if(*viz_loop_map && !level.MapName.Compare(level.NextMap)){
+    if (*viz_loop_map && !level.MapName.Compare(level.NextMap)) {
         level.NextMap = level.MapName;
         level.NextSecretMap = level.MapName;
     }
@@ -728,17 +714,16 @@ void VIZ_GameStateInitNew(){
     vizUniqueObjectsCount = 0;
 }
 
-void VIZ_GameStateClose(){
-    VIZ_SMDeleteRegion(&VIZ_SM_GAMESTATE);
-}
+void VIZ_GameStateClose() { VIZ_SMDeleteRegion(&VIZ_SM_GAMESTATE); }
 
-void VIZ_PrintPlayers(){
+void VIZ_PrintPlayers() {
     printf("players state: tic %d: player_count: %d, players:\n", gametic, vizGameStateSM->PLAYER_COUNT);
     for (size_t i = 0; i < VIZ_MAX_PLAYERS; ++i) {
-        if(playeringame[i]){
-            APlayerPawn* player = players[i].mo;
-            printf("no: %lu, name: %s, pos: %f %f %f, rot: %f %f %f, vel: %f %f %f\n", i + 1, players[i].userinfo.GetName(),
-                   VIZ_FixedToDouble(player->__pos.x), VIZ_FixedToDouble(player->__pos.y), VIZ_FixedToDouble(player->__pos.z),
+        if (playeringame[i]) {
+            APlayerPawn *player = players[i].mo;
+            printf("no: %lu, name: %s, pos: %f %f %f, rot: %f %f %f, vel: %f %f %f\n", i + 1,
+                   players[i].userinfo.GetName(), VIZ_FixedToDouble(player->__pos.x),
+                   VIZ_FixedToDouble(player->__pos.y), VIZ_FixedToDouble(player->__pos.z),
                    VIZ_AngleToDouble(player->angle), VIZ_PitchToDouble(player->pitch), VIZ_AngleToDouble(player->roll),
                    VIZ_FixedToDouble(player->velx), VIZ_FixedToDouble(player->vely), VIZ_FixedToDouble(player->velz));
             printf("no: %lu, name: %s, dmgCount: %d, hitCount: %d\n", i + 1, players[i].userinfo.GetName(),

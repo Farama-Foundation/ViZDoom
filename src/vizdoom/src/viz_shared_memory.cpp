@@ -30,58 +30,54 @@
 #include "doomstat.h"
 #include "v_video.h"
 
+#include <string>
+
 bip::shared_memory_object vizSM;
 size_t vizSMSize;
-char * vizSMName;
 
 VIZSMRegion vizSMRegion[VIZ_SM_REGION_COUNT];
 
-void VIZ_SMInit(const char * id){
+void VIZ_SMInit(const char *id) {
 
     Printf("VIZ_SMInit: Init shared memory.\n");
 
-    vizSMName = new char[strlen(VIZ_SM_NAME_BASE) + strlen(id) + 1];
-    strcpy(vizSMName, VIZ_SM_NAME_BASE);
-    strcat(vizSMName, id);
-
     try {
-        bip::shared_memory_object::remove(vizSMName);
-        vizSM = bip::shared_memory_object(bip::open_or_create, vizSMName, bip::read_write);
+        const std::string name = std::string(VIZ_SM_NAME_BASE) + id;
+        bip::shared_memory_object::remove(name.c_str());
+        vizSM = bip::shared_memory_object(bip::open_or_create, name.c_str(), bip::read_write);
 
         vizSMSize = sizeof(VIZGameState) + sizeof(VIZInputState);
         vizSM.truncate(vizSMSize);
 
-        VIZ_DebugMsg(1, VIZ_FUNC, "SMName: %s, SMSize: %zu", vizSMName, vizSMSize);
-    }
-    catch(...){ // bip::interprocess_exception
+        VIZ_DebugMsg(1, VIZ_FUNC, "SMName: %s, SMSize: %zu", name.c_str(), vizSMSize);
+    } catch (...) { // bip::interprocess_exception
         VIZ_Error(VIZ_FUNC, "Failed to create shared memory.");
     }
 }
 
-void VIZ_SMUpdate(size_t buffersSize){
+void VIZ_SMUpdate(size_t buffersSize) {
     try {
         vizSMSize = sizeof(VIZGameState) + sizeof(VIZInputState) + buffersSize;
         vizSM.truncate(vizSMSize);
 
         VIZ_DebugMsg(3, VIZ_FUNC, "New SMSize: %zu", vizSMSize);
-    }
-    catch(...){ // bip::interprocess_exception
+    } catch (...) { // bip::interprocess_exception
         VIZ_Error(VIZ_FUNC, "Failed to truncate shared memory.");
     }
 }
 
-void VIZ_SMCreateRegion(VIZSMRegion* regionPtr, bool writeable, size_t offset, size_t size){
+void VIZ_SMCreateRegion(VIZSMRegion *regionPtr, bool writeable, size_t offset, size_t size) {
     regionPtr->offset = offset;
     regionPtr->size = size;
     regionPtr->writeable = writeable;
-    if(regionPtr->size) {
+    if (regionPtr->size) {
         regionPtr->region = new bip::mapped_region(vizSM, bip::read_write, offset, size);
         regionPtr->address = regionPtr->region->get_address();
     }
 }
 
-void VIZ_SMDeleteRegion(VIZSMRegion* regionPtr) {
-    if(regionPtr->region){
+void VIZ_SMDeleteRegion(VIZSMRegion *regionPtr) {
+    if (regionPtr->region) {
         delete regionPtr->region;
         regionPtr->region = NULL;
         regionPtr->address = NULL;
@@ -91,13 +87,14 @@ void VIZ_SMDeleteRegion(VIZSMRegion* regionPtr) {
     }
 }
 
-size_t VIZ_SMGetRegionOffset(VIZSMRegion* regionPtr){
+size_t VIZ_SMGetRegionOffset(VIZSMRegion *regionPtr) {
     size_t offset = 0;
-    for(auto i = &vizSMRegion[0]; i != regionPtr; ++i) offset += i->size;
+    for (auto i = &vizSMRegion[0]; i != regionPtr; ++i)
+        offset += i->size;
     return offset;
 }
 
-void VIZ_SMClose(){
-    for(int i = 0; i < VIZ_SM_REGION_COUNT; ++i) VIZ_SMDeleteRegion(&vizSMRegion[i]);
-	delete[] vizSMName;
+void VIZ_SMClose() {
+    for (int i = 0; i < VIZ_SM_REGION_COUNT; ++i)
+        VIZ_SMDeleteRegion(&vizSMRegion[i]);
 }

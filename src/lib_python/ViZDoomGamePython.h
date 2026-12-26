@@ -22,8 +22,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_GAME_PYTHON_H__
-#define __VIZDOOM_GAME_PYTHON_H__
+#ifndef VIZDOOM_GAME_PYTHON_H_
+#define VIZDOOM_GAME_PYTHON_H_
 
 #include "ViZDoomGame.h"
 
@@ -40,26 +40,20 @@ namespace vizdoom {
 
     class ReleaseGIL {
     public:
-        inline ReleaseGIL(){
-            state = PyEval_SaveThread();
-        }
+        inline ReleaseGIL() { state = PyEval_SaveThread(); }
 
-        inline ~ReleaseGIL(){
-            PyEval_RestoreThread(state);
-        }
+        inline ~ReleaseGIL() { PyEval_RestoreThread(state); }
+
     private:
         PyThreadState *state;
     };
 
     class AcquireGIL {
     public:
-        inline AcquireGIL(){
-            state = PyGILState_Ensure();
-        }
+        inline AcquireGIL() { state = PyGILState_Ensure(); }
 
-        inline ~AcquireGIL(){
-            PyGILState_Release(state);
-        }
+        inline ~AcquireGIL() { PyGILState_Release(state); }
+
     private:
         PyGILState_STATE state;
     };
@@ -109,8 +103,10 @@ namespace vizdoom {
         void setAction(pyb::object const &pyAction);
         double makeAction(pyb::object const &pyAction, unsigned int tics = 1);
 
-        GameStatePython* getState();
-        ServerStatePython* getServerState();
+        // These wrappers expose Python objects and manage the GIL in place of the C++ methods.
+        // NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
+        GameStatePython *getState();
+        ServerStatePython *getServerState();
         pyb::list getLastAction();
 
         pyb::list getAvailableButtons();
@@ -126,9 +122,10 @@ namespace vizdoom {
         void newEpisode(std::string filePath = "");
         void advanceAction(unsigned int tics = 1, bool updateState = true);
         void respawnPlayer();
+        // NOLINTEND(bugprone-derived-method-shadowing-base-method)
 
     private:
-        GameStatePython* pyState;
+        GameStatePython *pyState;
 
         std::vector<pyb::ssize_t> colorShape;
         std::vector<pyb::ssize_t> grayShape;
@@ -137,14 +134,14 @@ namespace vizdoom {
 
         void updateBuffersShapes();
 
-        template<class T> static std::vector<T> pyListToVector(pyb::list const &pyList);
-        template<class T> static std::vector<T> pyArrayToVector(pyb::array_t<T> const &pyArray);
-        template<class T> static std::vector<T> pyObjectToVector(pyb::object const &pyObject);
+        template <class T> static std::vector<T> pyListToVector(pyb::list const &pyList);
+        template <class T> static std::vector<T> pyArrayToVector(pyb::array_t<T> const &pyArray);
+        template <class T> static std::vector<T> pyObjectToVector(pyb::object const &pyObject);
 
-        template<class T> static pyb::list vectorToPyList(const std::vector<T>& vector);
-        template<class T> static pyb::array_t<T> dataToNumpyArray(std::vector<pyb::ssize_t> dims, T *data);
+        template <class T> static pyb::list vectorToPyList(const std::vector<T> &vector);
+        template <class T> static pyb::array_t<T> dataToNumpyArray(const std::vector<pyb::ssize_t> &dims, T *data);
     };
 
-}
+} // namespace vizdoom
 
 #endif
