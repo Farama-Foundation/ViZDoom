@@ -433,6 +433,15 @@ def _compare_envs(
     env2.close()
 
 
+@pytest.mark.parametrize("frame_skip, render_fps", [(1, 35), (4, 9), (100, 1)])
+def test_gymnasium_wrapper_render_fps(frame_skip: int, render_fps: int):
+    env = gymnasium.make("VizdoomBasic-v1", frame_skip=frame_skip)
+    assert env.metadata["render_fps"] == render_fps
+    # gymnasium.utils.play only accepts an integer
+    assert isinstance(env.metadata["render_fps"], int)
+    env.close()
+
+
 @pytest.mark.parametrize("env_name", VIZDOOM_ENVS)
 def test_gymnasium_wrapper_pickle(env_name: str):
     print(f"Testing Gymnasium wrapper pickle - {env_name}")

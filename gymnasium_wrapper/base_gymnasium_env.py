@@ -139,6 +139,12 @@ class VizdoomEnv(gym.Env, EzPickle):
         )
         self.frame_skip = frame_skip
         self.render_mode = render_mode
+        # Only one of every frame_skip game frames is rendered
+        render_fps = self.metadata.get("render_fps", vzd.DEFAULT_TICRATE)
+        self.metadata = {
+            **self.metadata,
+            "render_fps": max(1, round(render_fps / frame_skip)),
+        }
         self.treat_episode_timeout_as_truncation = treat_episode_timeout_as_truncation
         self.use_multi_binary_action_space = use_multi_binary_action_space
 
