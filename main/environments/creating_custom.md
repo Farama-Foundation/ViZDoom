@@ -96,7 +96,7 @@ from gymnasium.envs.registration import register
 register(
     id="<name of your environment>",
     entry_point="vizdoom.gymnasium_wrapper.base_gymnasium_env:VizdoomEnv",
-    kwargs={"scenario_file": "<path to .cfg file>"},
+    kwargs={"config_file": "<path to .cfg file>"},
 )
 ```
 
