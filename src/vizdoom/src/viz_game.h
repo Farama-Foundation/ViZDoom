@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_GAME_H__
-#define __VIZ_GAME_H__
+#ifndef VIZ_GAME_H_
+#define VIZ_GAME_H_
 
 #include <string>
 

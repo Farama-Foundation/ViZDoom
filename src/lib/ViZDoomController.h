@@ -22,8 +22,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_CONTROLLER_H__
-#define __VIZDOOM_CONTROLLER_H__
+#ifndef VIZDOOM_CONTROLLER_H_
+#define VIZDOOM_CONTROLLER_H_
 
 #if _WIN32
     #include <winsock2.h>
@@ -106,7 +106,7 @@ namespace vizdoom {
         void restartMap(std::string demoPath = "");
         void respawnPlayer();
         bool isDoomRunning();
-        void sendCommand(std::string command);
+        void sendCommand(const std::string &command);
 
         void setTicrate(unsigned int ticrate);
         unsigned int getTicrate();
@@ -120,11 +120,11 @@ namespace vizdoom {
         void setInstanceSeed(unsigned int seed);
 
         std::string getMap();
-        void setMap(std::string map, std::string demoPath = "");
+        void setMap(const std::string &map, std::string demoPath = "");
         void playDemo(std::string demoPath, int player = 0);
 
-        void saveGame(std::string filePath);
-        void loadGame(std::string filePath);
+        void saveGame(const std::string &filePath);
+        void loadGame(const std::string &filePath);
 
 
         /* General game settings */

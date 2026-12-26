@@ -24,3 +24,11 @@ def test_game_args():
     assert (
         game.get_game_args() == args_all
     ), f"Game args not set correctly. Expected: {args_all}, Got: {game.get_game_args()}"
+
+
+def test_game_args_whitespace():
+    game = vzd.DoomGame()
+    game.set_game_args(" \t+name  Player\n\t+colorset 0  ")
+    game.add_game_args("\n  \t")
+    game.add_game_args("\t-timer  3\n")
+    assert game.get_game_args() == "+name Player +colorset 0 -timer 3"

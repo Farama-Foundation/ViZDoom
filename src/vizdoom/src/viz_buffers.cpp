@@ -148,8 +148,6 @@ void VIZ_BuffersFormatUpdate(){
             break;
 
         case VIZ_SCREEN_GRAY8:
-            break;
-
         case VIZ_SCREEN_DOOM_256_COLORS8:
             break;
 

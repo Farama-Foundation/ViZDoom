@@ -27,29 +27,23 @@
 #include "viz_game.h"
 #include "viz_main.h"
 
+#include <string>
+
 EXTERN_CVAR (Int, viz_debug)
 EXTERN_CVAR (Bool, viz_async)
 
 bip::message_queue *vizMQController = nullptr;
 bip::message_queue *vizMQDoom = nullptr;
-char *vizMQControllerName;
-char *vizMQDoomName;
 
 void VIZ_MQInit(const char * id){
 
     Printf("VIZ_MQInit: Init message queues.\n");
 
-	vizMQControllerName = new char[strlen(VIZ_MQ_NAME_CTR_BASE) + strlen(id) + 1];
-	strcpy(vizMQControllerName, VIZ_MQ_NAME_CTR_BASE);
-	strcat(vizMQControllerName, id);
-
-	vizMQDoomName = new char[strlen(VIZ_MQ_NAME_DOOM_BASE) + strlen(id) +1];
-	strcpy(vizMQDoomName, VIZ_MQ_NAME_DOOM_BASE);
-	strcat(vizMQDoomName, id);
-
-    try{
-        vizMQController = new bip::message_queue(bip::open_only, vizMQControllerName);//, VIZ_MQ_MAX_MSG_NUM, VIZ_MQ_MAX_MSG_SIZE);
-        vizMQDoom = new bip::message_queue(bip::open_only, vizMQDoomName);//, VIZ_MQ_MAX_MSG_NUM, VIZ_MQ_MAX_MSG_SIZE);
+    try {
+        const std::string controllerName = std::string(VIZ_MQ_NAME_CTR_BASE) + id;
+        const std::string doomName = std::string(VIZ_MQ_NAME_DOOM_BASE) + id;
+        vizMQController = new bip::message_queue(bip::open_only, controllerName.c_str());
+        vizMQDoom = new bip::message_queue(bip::open_only, doomName.c_str());
     }
     catch(...){ // bip::interprocess_exception
         VIZ_Error(VIZ_FUNC, "Failed to open message queues.");
@@ -115,7 +109,7 @@ void VIZ_MQTic(){
                 break;
 
             case VIZ_MSG_CODE_COMMAND:
-                if(msg.command[0] != '\0') VIZ_Command(strdup(msg.command));
+                if(msg.command[0] != '\0') VIZ_Command(msg.command);
                 VIZ_CVARsUpdate();
                 break;
 
@@ -130,10 +124,6 @@ void VIZ_MQTic(){
 }
 
 void VIZ_MQClose(){
-    //bip::message_queue::remove(vizMQControllerName);
-    //bip::message_queue::remove(vizMQDoomName);
     delete vizMQController;
     delete vizMQDoom;
-	delete[] vizMQControllerName;
-	delete[] vizMQDoomName;
 }

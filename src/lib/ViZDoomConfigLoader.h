@@ -22,8 +22,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_CONFIGLOADER_H__
-#define __VIZDOOM_CONFIGLOADER_H__
+#ifndef VIZDOOM_CONFIGLOADER_H_
+#define VIZDOOM_CONFIGLOADER_H_
 
 #include "ViZDoomTypes.h"
 #include "ViZDoomGame.h"
@@ -39,30 +39,30 @@ namespace vizdoom {
 
         ~ConfigLoader();
 
-        bool load(std::string filePath);
+        bool load(const std::string &filePath);
 
-        bool set(std::string configStr);
+        bool set(const std::string &configStr);
 
     protected:
 
         /* Load config helpers */
         /*------------------------------------------------------------------------------------------------------------*/
 
-        static bool stringToBool(std::string boolString);
+        static bool stringToBool(const std::string &boolString);
 
-        static int stringToInt(std::string str);
+        static int stringToInt(const std::string &str);
 
-        static unsigned int stringToUint(std::string str);
+        static unsigned int stringToUint(const std::string &str);
 
-        static ScreenResolution stringToResolution(std::string str);
+        static ScreenResolution stringToResolution(const std::string &str);
 
-        static ScreenFormat stringToFormat(std::string str);
+        static ScreenFormat stringToFormat(const std::string &str);
 
-        static SamplingRate stringToSamplingRate(std::string str);
+        static SamplingRate stringToSamplingRate(const std::string &str);
 
-        static Button stringToButton(std::string str);
+        static Button stringToButton(const std::string &str);
 
-        static GameVariable stringToGameVariable(std::string str);
+        static GameVariable stringToGameVariable(const std::string &str);
 
         static bool
         parseListProperty(int &line_number, std::string &value, std::istream &input, std::vector<std::string> &output);

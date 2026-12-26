@@ -22,8 +22,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_GAME_PYTHON_H__
-#define __VIZDOOM_GAME_PYTHON_H__
+#ifndef VIZDOOM_GAME_PYTHON_H_
+#define VIZDOOM_GAME_PYTHON_H_
 
 #include "ViZDoomGame.h"
 
@@ -109,6 +109,8 @@ namespace vizdoom {
         void setAction(pyb::object const &pyAction);
         double makeAction(pyb::object const &pyAction, unsigned int tics = 1);
 
+        // These wrappers expose Python objects and manage the GIL in place of the C++ methods.
+        // NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
         GameStatePython* getState();
         ServerStatePython* getServerState();
         pyb::list getLastAction();
@@ -126,6 +128,7 @@ namespace vizdoom {
         void newEpisode(std::string filePath = "");
         void advanceAction(unsigned int tics = 1, bool updateState = true);
         void respawnPlayer();
+        // NOLINTEND(bugprone-derived-method-shadowing-base-method)
 
     private:
         GameStatePython* pyState;
@@ -142,7 +145,7 @@ namespace vizdoom {
         template<class T> static std::vector<T> pyObjectToVector(pyb::object const &pyObject);
 
         template<class T> static pyb::list vectorToPyList(const std::vector<T>& vector);
-        template<class T> static pyb::array_t<T> dataToNumpyArray(std::vector<pyb::ssize_t> dims, T *data);
+        template<class T> static pyb::array_t<T> dataToNumpyArray(const std::vector<pyb::ssize_t> &dims, T *data);
     };
 
 }

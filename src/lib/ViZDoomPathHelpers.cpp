@@ -42,17 +42,17 @@ namespace vizdoom {
     namespace b     = boost;
     namespace bfs   = boost::filesystem;
 
-    std::string fileExtension(std::string filePath) {
+    std::string fileExtension(const std::string &filePath) {
         bfs::path path(filePath);
         return path.extension().string();
     }
 
-    bool hasExtension(std::string filePath) {
+    bool hasExtension(const std::string &filePath) {
         bfs::path path(filePath);
         return path.has_extension();
     }
 
-    bool fileExists(std::string filePath) {
+    bool fileExists(const std::string &filePath) {
         bfs::path path(filePath);
         return bfs::is_regular_file(path);
 
@@ -62,18 +62,18 @@ namespace vizdoom {
         //return exist;
     }
 
-    bool ifstreamGood(std::string filePath) {
+    bool ifstreamGood(const std::string &filePath) {
         std::ifstream file(filePath);
         bool isGood = file.good();
         file.close();
         return isGood;
     }
 
-    bool fileExistsAndCanBeRead(std::string filePath){
+    bool fileExistsAndCanBeRead(const std::string &filePath){
         return fileExists(filePath) && ifstreamGood(filePath);
     }
 
-    std::string relativePath(std::string relativePath, std::string basePath) {
+    std::string relativePath(const std::string &relativePath, const std::string &basePath) {
         bfs::path outPath(basePath);
         outPath.remove_filename();
         outPath /= relativePath;
@@ -84,10 +84,8 @@ namespace vizdoom {
                 // /a/b/.. is not necessarily /a if b is a symbolic link
                 // /a/b/../.. is not /a/b/.. under most circumstances
                 // We can end up with ..s in our result because of symbolic links
-                if (boost::filesystem::is_symlink(normalizedPath)) normalizedPath /= *i;
-                
-                // Otherwise it should be safe to resolve the parent
-                else if (normalizedPath.filename() == ".." || normalizedPath.filename() == "") normalizedPath /= *i;
+                if (boost::filesystem::is_symlink(normalizedPath) ||
+                    normalizedPath.filename() == ".." || normalizedPath.filename() == "") normalizedPath /= *i;
                 else normalizedPath = normalizedPath.parent_path();
             } else if (*i != ".") normalizedPath /= *i;
         }
@@ -95,7 +93,7 @@ namespace vizdoom {
         return normalizedPath.string();
     }
 
-    std::string checkFile(std::string filePath, std::string expectedExt) {
+    std::string checkFile(std::string filePath, const std::string &expectedExt) {
         if (!fileExists(filePath)) {
             if (!expectedExt.length() || hasExtension(filePath)) throw FileDoesNotExistException(filePath);
             if (!fileExists(filePath + "." + expectedExt))

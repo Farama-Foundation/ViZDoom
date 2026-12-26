@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_MAIN_H__
-#define __VIZ_MAIN_H__
+#ifndef VIZ_MAIN_H_
+#define VIZ_MAIN_H_
 
 #include "viz_defines.h"
 

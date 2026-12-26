@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_SCREEN_H__
-#define __VIZ_SCREEN_H__
+#ifndef VIZ_SCREEN_H_
+#define VIZ_SCREEN_H_
 
 #include <cstddef>
 

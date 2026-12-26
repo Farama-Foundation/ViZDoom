@@ -22,8 +22,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_GAME_H__
-#define __VIZDOOM_GAME_H__
+#ifndef VIZDOOM_GAME_H_
+#define VIZDOOM_GAME_H_
 
 #include "ViZDoomTypes.h"
 

@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_MESSAGE_QUEUE_H__
-#define __VIZ_MESSAGE_QUEUE_H__
+#ifndef VIZ_MESSAGE_QUEUE_H_
+#define VIZ_MESSAGE_QUEUE_H_
 
 #include <boost/interprocess/ipc/message_queue.hpp>
 

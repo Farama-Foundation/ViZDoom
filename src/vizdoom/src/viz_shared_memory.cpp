@@ -30,9 +30,10 @@
 #include "doomstat.h"
 #include "v_video.h"
 
+#include <string>
+
 bip::shared_memory_object vizSM;
 size_t vizSMSize;
-char * vizSMName;
 
 VIZSMRegion vizSMRegion[VIZ_SM_REGION_COUNT];
 
@@ -40,18 +41,15 @@ void VIZ_SMInit(const char * id){
 
     Printf("VIZ_SMInit: Init shared memory.\n");
 
-    vizSMName = new char[strlen(VIZ_SM_NAME_BASE) + strlen(id) + 1];
-    strcpy(vizSMName, VIZ_SM_NAME_BASE);
-    strcat(vizSMName, id);
-
     try {
-        bip::shared_memory_object::remove(vizSMName);
-        vizSM = bip::shared_memory_object(bip::open_or_create, vizSMName, bip::read_write);
+        const std::string name = std::string(VIZ_SM_NAME_BASE) + id;
+        bip::shared_memory_object::remove(name.c_str());
+        vizSM = bip::shared_memory_object(bip::open_or_create, name.c_str(), bip::read_write);
 
         vizSMSize = sizeof(VIZGameState) + sizeof(VIZInputState);
         vizSM.truncate(vizSMSize);
 
-        VIZ_DebugMsg(1, VIZ_FUNC, "SMName: %s, SMSize: %zu", vizSMName, vizSMSize);
+        VIZ_DebugMsg(1, VIZ_FUNC, "SMName: %s, SMSize: %zu", name.c_str(), vizSMSize);
     }
     catch(...){ // bip::interprocess_exception
         VIZ_Error(VIZ_FUNC, "Failed to create shared memory.");
@@ -99,5 +97,4 @@ size_t VIZ_SMGetRegionOffset(VIZSMRegion* regionPtr){
 
 void VIZ_SMClose(){
     for(int i = 0; i < VIZ_SM_REGION_COUNT; ++i) VIZ_SMDeleteRegion(&vizSMRegion[i]);
-	delete[] vizSMName;
 }

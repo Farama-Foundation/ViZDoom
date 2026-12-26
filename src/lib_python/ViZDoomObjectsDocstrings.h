@@ -1,5 +1,5 @@
-#ifndef __VIZDOOM_OBJECTS_DOCSTRINGS_H__
-#define __VIZDOOM_OBJECTS_DOCSTRINGS_H__
+#ifndef VIZDOOM_OBJECTS_DOCSTRINGS_H_
+#define VIZDOOM_OBJECTS_DOCSTRINGS_H_
 
 namespace vizdoom {
 namespace docstrings {

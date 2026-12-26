@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_INPUT_H__
-#define __VIZ_INPUT_H__
+#ifndef VIZ_INPUT_H_
+#define VIZ_INPUT_H_
 
 #include <cstdint>
 #include "d_ticcmd.h"
@@ -101,9 +101,7 @@ int VIZ_AxisFilter(VIZButton button, double value);
 
 void VIZ_AddAxisBT(VIZButton button, double value);
 
-char* VIZ_AddStateToBTCommmand(char *&cmd, double state);
-
-char* VIZ_BTToCommand(VIZButton button);
+const char *VIZ_BTToCommand(VIZButton button);
 
 void VIZ_ResetDiscontinuousBT();
 

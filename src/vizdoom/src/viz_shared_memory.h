@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_SHARED_MEMORY_H__
-#define __VIZ_SHARED_MEMORY_H__
+#ifndef VIZ_SHARED_MEMORY_H_
+#define VIZ_SHARED_MEMORY_H_
 
 #include <boost/interprocess/shared_memory_object.hpp>
 #include <boost/interprocess/mapped_region.hpp>

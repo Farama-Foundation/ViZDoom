@@ -140,26 +140,21 @@ bool vizUpdate = false;
 unsigned int vizLastUpdate = 0;
 int vizNodesRecv[VIZ_MAX_PLAYERS];
 
-int vizSavedTime = 0;
 bool vizFreeze = false;
-int (*_I_GetTime)(bool);
-int (*_I_WaitForTic)(int);
-void (*_I_FreezeTime)(bool);
+
+static int (*originalWaitForTic)(int);
 
 int VIZ_GetTime(bool saveMS){
-    //if (*viz_allow_input) _I_GetTim(saveMS);
-    //if(saveMS) vizSavedTime = vizTime;
     return vizTime;
 }
 
 int VIZ_WaitForTic(int tic){
-    if(*viz_allow_input) _I_WaitForTic(tic);
+    if(*viz_allow_input) originalWaitForTic(tic);
     if(tic > vizTime) vizTime = tic;
     return VIZ_GetTime(false);
 }
 
 void VIZ_FreezeTime (bool frozen){
-    //if (*viz_allow_input) _I_FreezeTime(frozen);
     vizFreeze = frozen;
 }
 
@@ -183,9 +178,9 @@ void VIZ_Init(){
 
         if(!*viz_async) {
             vizTime = gametic + 1;
-            _I_GetTime = I_GetTime;
-            _I_WaitForTic = I_WaitForTic;
-            _I_FreezeTime = I_FreezeTime;
+
+            originalWaitForTic = I_WaitForTic;
+
             I_GetTime = &VIZ_GetTime;
             I_WaitForTic = &VIZ_WaitForTic;
             I_FreezeTime = &VIZ_FreezeTime;

@@ -82,7 +82,7 @@ BYTE* VIZLabelsBuffer::getBuffer() { return buffer; }
 // Get pointer for requested pixel (x, y coords)
 BYTE* VIZLabelsBuffer::getBufferPoint(unsigned int x, unsigned int y) {
     if( x < bufferWidth && y < bufferHeight )
-        return buffer + x + y * bufferWidth;
+        return buffer + x + static_cast<size_t>(y) * bufferWidth;
     else return NULL;
 }
 
@@ -190,7 +190,7 @@ BYTE VIZLabelsBuffer::getLabel(VIZSprite* sprite){
     if(sprite->psprite) sprite->label = VIZ_MAX_LABELS - 1;
     else{
         ++labeled;
-        sprite->label = static_cast<BYTE>(labeled * (VIZ_MAX_LABELS - 1) / (this->sprites.size() + 1));
+        sprite->label = static_cast<BYTE>(static_cast<size_t>(labeled) * (VIZ_MAX_LABELS - 1) / (this->sprites.size() + 1));
     }
     sprite->labeled = true;
     return sprite->label;

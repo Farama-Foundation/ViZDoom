@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_SHAREDMEMORY_H__
-#define __VIZDOOM_SHAREDMEMORY_H__
+#ifndef VIZDOOM_SHAREDMEMORY_H_
+#define VIZDOOM_SHAREDMEMORY_H_
 
 #include "ViZDoomConsts.h"
 #include "ViZDoomTypes.h"

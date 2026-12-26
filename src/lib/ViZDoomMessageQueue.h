@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_MESSAGEQUEUE_H__
-#define __VIZDOOM_MESSAGEQUEUE_H__
+#ifndef VIZDOOM_MESSAGEQUEUE_H_
+#define VIZDOOM_MESSAGEQUEUE_H_
 
 #include <cstdint>
 

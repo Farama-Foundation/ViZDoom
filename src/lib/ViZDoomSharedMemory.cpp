@@ -24,9 +24,11 @@
 #include "ViZDoomSharedMemory.h"
 #include "ViZDoomExceptions.h"
 
+#include <utility>
+
 namespace vizdoom {
 
-    SharedMemory::SharedMemory(std::string name) : name(name) {
+    SharedMemory::SharedMemory(std::string name) : name(std::move(name)) {
         this->init();
     }
 

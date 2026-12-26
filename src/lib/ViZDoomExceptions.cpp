@@ -23,14 +23,12 @@
 */
 
 #include "ViZDoomExceptions.h"
-#include <cstring>
 
 namespace vizdoom {
 
     /* FileDoesNotExistException */
     const char *FileDoesNotExistException::what() const throw() {
-        std::string what = std::string("File \"") + this->path + "\" does not exist.";
-        return strdup(what.c_str());
+        return this->message.c_str();
     }
 
     /* MessageQueueException */

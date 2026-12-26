@@ -76,8 +76,11 @@ def test_file_does_not_exist_exception():
     print("Testing FileDoesNotExistException...")
 
     game = vzd.DoomGame()
-    with pytest.raises(vzd.FileDoesNotExistException):
+    with pytest.raises(vzd.FileDoesNotExistException) as exc:
         game.load_config("non_existent_file.cfg")
+    message = str(exc.value)
+    assert message.startswith('File "non_existent_file.cfg | ')
+    assert message.endswith('non_existent_file.cfg" does not exist.')
 
     game = vzd.DoomGame()
     game.set_doom_scenario_path("non_existent_file.wad")

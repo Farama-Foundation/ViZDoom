@@ -49,25 +49,25 @@ namespace vizdoom {
 
     }
 
-    bool ConfigLoader::stringToBool(std::string boolString) {
+    bool ConfigLoader::stringToBool(const std::string &boolString) {
         if (boolString == "true" || boolString == "1") return true;
         if (boolString == "false" || boolString == "0") return false;
 
         throw std::exception();
     }
 
-    int ConfigLoader::stringToInt(std::string str) {
+    int ConfigLoader::stringToInt(const std::string &str) {
         int value = b::lexical_cast<int>(str);
         return value;
     }
 
-    unsigned int ConfigLoader::stringToUint(std::string str) {
+    unsigned int ConfigLoader::stringToUint(const std::string &str) {
         unsigned int value = b::lexical_cast <unsigned int> (str);
         if (str[0] == '-') throw b::bad_lexical_cast();
         return value;
     }
 
-    ScreenResolution ConfigLoader::stringToResolution(std::string str) {
+    ScreenResolution ConfigLoader::stringToResolution(const std::string &str) {
 
         if (str == "res_160x120") return RES_160X120;
 
@@ -121,7 +121,7 @@ namespace vizdoom {
         throw std::exception();
     }
 
-    ScreenFormat ConfigLoader::stringToFormat(std::string str) {
+    ScreenFormat ConfigLoader::stringToFormat(const std::string &str) {
         if (str == "crcgcb") return CRCGCB;
         if (str == "rgb24") return RGB24;
         if (str == "rgba32") return RGBA32;
@@ -136,7 +136,7 @@ namespace vizdoom {
         throw std::exception();
     }
 
-    SamplingRate ConfigLoader::stringToSamplingRate(std::string str) {
+    SamplingRate ConfigLoader::stringToSamplingRate(const std::string &str) {
         if (str == "sr_11025") return SR_11025;
         if (str == "sr_22050") return SR_22050;
         if (str == "sr_44100") return SR_44100;
@@ -144,7 +144,7 @@ namespace vizdoom {
         throw std::exception();
     }
 
-    Button ConfigLoader::stringToButton(std::string str) {
+    Button ConfigLoader::stringToButton(const std::string &str) {
         if (str == "attack") return ATTACK;
         if (str == "use") return USE;
         if (str == "jump") return JUMP;
@@ -195,7 +195,7 @@ namespace vizdoom {
         throw std::exception();
     }
 
-    GameVariable ConfigLoader::stringToGameVariable(std::string str) {
+    GameVariable ConfigLoader::stringToGameVariable(const std::string &str) {
         if (str == "killcount") return KILLCOUNT;
         if (str == "itemcount") return ITEMCOUNT;
         if (str == "secretcount") return SECRETCOUNT;
@@ -344,7 +344,6 @@ namespace vizdoom {
     bool ConfigLoader::parseListProperty(int &line_number, std::string &value, std::istream &input,
                                          std::vector<std::string> &output) {
         using namespace b::algorithm;
-        int start_line = line_number;
         /* Find '{' */
         while (value.empty()) {
             if (!input.eof()) {
@@ -890,13 +889,13 @@ namespace vizdoom {
         return success;
     }
 
-    bool ConfigLoader::set(std::string configStr) {
+    bool ConfigLoader::set(const std::string &configStr) {
         std::istringstream configStream(configStr);
         // When using set(), paths are relative to working directory (empty string)
         return parseConfig(configStream, "config string", "");
     }
 
-    bool ConfigLoader::load(std::string filePath) {
+    bool ConfigLoader::load(const std::string &filePath) {
         std::string scenarioName = filePath;
         trim_all(scenarioName);
         to_lower(scenarioName);

@@ -79,7 +79,7 @@ BYTE* VIZDepthBuffer::getBuffer() { return buffer; }
 // Get pointer for requested pixel (x, y coords)
 BYTE* VIZDepthBuffer::getBufferPoint(unsigned int x, unsigned int y) {
     if( x < bufferWidth && y < bufferHeight )
-        return buffer + x + y * bufferWidth;
+        return buffer + x + static_cast<size_t>(y) * bufferWidth;
     else return NULL;
 }
 

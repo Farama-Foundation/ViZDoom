@@ -33,6 +33,7 @@
 #include <boost/lexical_cast.hpp>
 #include <ctime>
 #include <random>
+#include <utility>
 
 #ifdef _WIN32
     #include <windows.h>
@@ -93,7 +94,7 @@ namespace vizdoom {
         this->screenHeight = 240;
         this->screenChannels = 3;
         this->screenPitch = 320;
-        this->screenSize = this->screenWidth * this->screenHeight;
+        this->screenSize = static_cast<size_t>(this->screenWidth) * this->screenHeight;
         this->screenDepth = 8;
         this->screenFormat = CRCGCB;
 
@@ -146,6 +147,8 @@ namespace vizdoom {
         this->_input = new SMInputState();
     }
 
+    // A failed join cannot be ignored while the worker may still access this controller.
+    // NOLINTNEXTLINE(bugprone-exception-escape)
     DoomController::~DoomController() {
         this->close();
         delete _input;
@@ -332,7 +335,7 @@ namespace vizdoom {
     }
 
     void DoomController::restartMap(std::string demoPath) {
-        this->setMap(this->map, demoPath);
+        this->setMap(this->map, std::move(demoPath));
     }
 
     void DoomController::respawnPlayer() {
@@ -363,7 +366,7 @@ namespace vizdoom {
         }
     }
 
-    void DoomController::sendCommand(std::string command) {
+    void DoomController::sendCommand(const std::string &command) {
         if (command.length() >= MQ_MAX_CMD_LEN)
             throw ViZDoomErrorException("Game command exceeds the maximum length of "
                 + std::to_string(MQ_MAX_CMD_LEN - 1) + " bytes.");
@@ -372,7 +375,7 @@ namespace vizdoom {
     }
 
     void DoomController::addCustomArg(std::string arg) {
-        this->customArgs.push_back(arg);
+        this->customArgs.push_back(std::move(arg));
     }
 
     void DoomController::clearCustomArgs() {
@@ -387,9 +390,9 @@ namespace vizdoom {
 
     std::string DoomController::getMap() { return this->map; }
 
-    void DoomController::setMap(std::string map, std::string demoPath) {
+    void DoomController::setMap(const std::string &map, std::string demoPath) {
         this->map = map;
-        this->demoPath = demoPath;
+        this->demoPath = std::move(demoPath);
 
         if (this->doomRunning && !this->mapChanging) {
 
@@ -470,7 +473,7 @@ namespace vizdoom {
             this->MQDoom->send(MSG_CODE_TIC);
             this->waitForDoomWork();
 
-            const std::string playdemoCommand = std::string("playdemo ") + prepareLmpFilePath(demoPath);
+            const std::string playdemoCommand = std::string("playdemo ") + prepareLmpFilePath(std::move(demoPath));
             this->sendCommand(playdemoCommand);
 
             this->mapChanging = true;
@@ -503,14 +506,14 @@ namespace vizdoom {
         }
     }
 
-    void DoomController::saveGame(std::string filePath){
+    void DoomController::saveGame(const std::string &filePath){
         if (this->doomRunning && !this->mapChanging) {
             this->sendCommand(std::string("save ") + filePath);
             this->tics(2, false); // Saving takes 2 tics
         }
     }
 
-    void DoomController::loadGame(std::string filePath){
+    void DoomController::loadGame(const std::string &filePath){
         if (this->doomRunning && !this->mapChanging) {
             this->sendCommand(std::string("load ") + filePath);
             this->tic(true); // Loading takes 1 tic and needs update
@@ -526,16 +529,16 @@ namespace vizdoom {
 
     std::string DoomController::getExePath() { return this->exePath; }
 
-    void DoomController::setExePath(std::string exePath) { if (!this->doomRunning) this->exePath = exePath; }
+    void DoomController::setExePath(std::string exePath) { if (!this->doomRunning) this->exePath = std::move(exePath); }
 
     std::string DoomController::getIwadPath() { return this->iwadPath; }
 
-    void DoomController::setIwadPath(std::string iwadPath) { if (!this->doomRunning) this->iwadPath = iwadPath; }
+    void DoomController::setIwadPath(std::string iwadPath) { if (!this->doomRunning) this->iwadPath = std::move(iwadPath); }
 
     std::string DoomController::getFilePath() { return this->filePath; }
 
     void DoomController::setFilePath(std::string filePath) {
-        this->filePath = filePath;
+        this->filePath = std::move(filePath);
         if (this->doomRunning) {
             this->map = "file:" + prepareWadFilePath(this->filePath);
         }
@@ -544,7 +547,7 @@ namespace vizdoom {
     std::string DoomController::getConfigPath() { return this->configPath; }
 
     void
-    DoomController::setConfigPath(std::string configPath) { if (!this->doomRunning) this->configPath = configPath; }
+    DoomController::setConfigPath(std::string configPath) { if (!this->doomRunning) this->configPath = std::move(configPath); }
 
     int DoomController::getSkill() { return this->skill; }
 
@@ -848,7 +851,7 @@ namespace vizdoom {
 
     size_t DoomController::getScreenPitch() {
         if (this->doomRunning) return this->gameState->SCREEN_PITCH;
-        else return static_cast<size_t>(this->screenDepth / 8 * this->screenWidth);
+        else return static_cast<size_t>(this->screenDepth / 8) * this->screenWidth;
     }
 
     ScreenFormat DoomController::getScreenFormat() {

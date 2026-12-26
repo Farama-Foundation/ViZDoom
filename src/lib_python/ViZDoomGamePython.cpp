@@ -31,6 +31,7 @@
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace vizdoom {
     DoomGamePython::DoomGamePython() {
@@ -259,7 +260,7 @@ namespace vizdoom {
 
     void DoomGamePython::newEpisode(std::string filePath) {
         ReleaseGIL gil = ReleaseGIL();  // this prevents the deadlock during the start of multiplayer game, if different Doom instances are started from different Python threads
-        DoomGame::newEpisode(filePath);
+        DoomGame::newEpisode(std::move(filePath));
     }
 
     void DoomGamePython::advanceAction(unsigned int tics, bool updateState){
@@ -303,7 +304,7 @@ namespace vizdoom {
         this->grayShape[0] = height;
         this->grayShape[1] = width;
 
-        this->audioShape[0] = this->getAudioSamplesPerTic() * this->getAudioBufferSize();
+        this->audioShape[0] = static_cast<pyb::ssize_t>(this->getAudioSamplesPerTic()) * this->getAudioBufferSize();
         this->audioShape[1] = 2;
     }
 
@@ -339,7 +340,7 @@ namespace vizdoom {
         else throw std::runtime_error("Unsupported type, should be list, tuple, or 1D ndarray of numeric or boolean values");
     }
 
-    template<class T> pyb::array_t<T> DoomGamePython::dataToNumpyArray(std::vector<pyb::ssize_t> dims, T *data){
+    template<class T> pyb::array_t<T> DoomGamePython::dataToNumpyArray(const std::vector<pyb::ssize_t> &dims, T *data){
         return pyb::array(dims, data);
     }
 }

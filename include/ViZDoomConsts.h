@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_CONSTS_H__
-#define __VIZDOOM_CONSTS_H__
+#ifndef VIZDOOM_CONSTS_H_
+#define VIZDOOM_CONSTS_H_
 
 namespace vizdoom{
 

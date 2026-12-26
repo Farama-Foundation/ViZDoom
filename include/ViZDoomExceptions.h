@@ -22,27 +22,28 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_EXCEPTIONS_H__
-#define __VIZDOOM_EXCEPTIONS_H__
+#ifndef VIZDOOM_EXCEPTIONS_H_
+#define VIZDOOM_EXCEPTIONS_H_
 
 #include <exception>
 #include <string>
+#include <utility>
 
 namespace vizdoom{
 
     class FileDoesNotExistException : public std::exception {
     public:
-        FileDoesNotExistException(std::string path): path(path){}
+        FileDoesNotExistException(std::string path): message("File \"" + std::move(path) + "\" does not exist."){}
         ~FileDoesNotExistException() throw(){}
         const char* what() const throw();
     private:
-        std::string path;
+        std::string message;
     };
 
     class MessageQueueException : public std::exception {
     public:
         MessageQueueException(){}
-        MessageQueueException(std::string error): error(error){}
+        MessageQueueException(std::string error): error(std::move(error)){}
         ~MessageQueueException() throw(){}
         const char* what() const throw();
     private:
@@ -52,7 +53,7 @@ namespace vizdoom{
     class SharedMemoryException : public std::exception {
     public:
         SharedMemoryException(){}
-        SharedMemoryException(std::string error): error(error){}
+        SharedMemoryException(std::string error): error(std::move(error)){}
         ~SharedMemoryException() throw(){}
         const char* what() const throw();
     private:
@@ -62,7 +63,7 @@ namespace vizdoom{
     class ViZDoomErrorException : public std::exception {
     public:
         ViZDoomErrorException(){}
-        ViZDoomErrorException(std::string error): error(error){}
+        ViZDoomErrorException(std::string error): error(std::move(error)){}
         ~ViZDoomErrorException() throw(){}
         const char* what() const throw();
     private:

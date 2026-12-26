@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_DEPTH_H__
-#define __VIZ_DEPTH_H__
+#ifndef VIZ_DEPTH_H_
+#define VIZ_DEPTH_H_
 
 //UNCOMMENT TO ENABLE DEPTH BUFFER DEBUG WINDOW
 //#define VIZ_DEPTH_TEST 1

@@ -35,6 +35,8 @@
 #include "c_dispatch.h"
 #include "r_utility.h"
 
+#include <string>
+
 VIZInputState *vizInput = NULL;
 bool vizInputInited = false;
 float vizLastInputBT[VIZ_BT_COUNT];
@@ -97,9 +99,9 @@ bool VIZ_CommmandFilter(const char *cmd){
 
     for(int i = 0; i < VIZ_BT_CMD_BT_COUNT; ++i){
 
-        char * ckeckCmd = VIZ_BTToCommand((VIZButton)i);
+        const char *buttonCmd = VIZ_BTToCommand(static_cast<VIZButton>(i));
 
-        if (strcmp(beg, ckeckCmd) == 0){
+        if (strcmp(beg, buttonCmd) == 0){
             if(!vizInput->BT_AVAILABLE[i]) {
                 vizInput->BT[i] = 0;
                 return false;
@@ -110,8 +112,6 @@ bool VIZ_CommmandFilter(const char *cmd){
             }
             //vizInput->CMD_BT[i] = state;
         }
-
-        delete[] ckeckCmd;
     }
 
     return true;
@@ -180,57 +180,57 @@ void VIZ_AddAxisBT(VIZButton button, double value){
     }
 }
 
-char* VIZ_BTToCommand(VIZButton button){
+const char *VIZ_BTToCommand(VIZButton button){
 
     switch(button){
-        case VIZ_BT_ATTACK: return strdup("attack");
-        case VIZ_BT_USE : return strdup("use");
-        case VIZ_BT_JUMP : return strdup("jump");
-        case VIZ_BT_CROUCH : return strdup("crouch");
-        case VIZ_BT_TURN180 : return strdup("turn180");
-        case VIZ_BT_ALTATTACK : return strdup("altattack");
-        case VIZ_BT_RELOAD : return strdup("reload");
-        case VIZ_BT_ZOOM : return strdup("zoom");
-        case VIZ_BT_SPEED : return strdup("speed");
-        case VIZ_BT_STRAFE : return strdup("strafe");
-        case VIZ_BT_MOVE_RIGHT: return strdup("moveright");
-        case VIZ_BT_MOVE_LEFT: return strdup("moveleft");
-        case VIZ_BT_MOVE_BACK : return strdup("back");
-        case VIZ_BT_MOVE_FORWARD : return strdup("forward");
-        case VIZ_BT_TURN_RIGHT : return strdup("right");
-        case VIZ_BT_TURN_LEFT : return strdup("left");
-        case VIZ_BT_LOOK_UP : return strdup("lookup");
-        case VIZ_BT_LOOK_DOWN : return strdup("lookdown");
-        case VIZ_BT_MOVE_UP : return strdup("moveup");
-        case VIZ_BT_MOVE_DOWN : return strdup("movedown");
-        case VIZ_BT_LAND : return strdup("land");
+        case VIZ_BT_ATTACK: return "attack";
+        case VIZ_BT_USE : return "use";
+        case VIZ_BT_JUMP : return "jump";
+        case VIZ_BT_CROUCH : return "crouch";
+        case VIZ_BT_TURN180 : return "turn180";
+        case VIZ_BT_ALTATTACK : return "altattack";
+        case VIZ_BT_RELOAD : return "reload";
+        case VIZ_BT_ZOOM : return "zoom";
+        case VIZ_BT_SPEED : return "speed";
+        case VIZ_BT_STRAFE : return "strafe";
+        case VIZ_BT_MOVE_RIGHT: return "moveright";
+        case VIZ_BT_MOVE_LEFT: return "moveleft";
+        case VIZ_BT_MOVE_BACK : return "back";
+        case VIZ_BT_MOVE_FORWARD : return "forward";
+        case VIZ_BT_TURN_RIGHT : return "right";
+        case VIZ_BT_TURN_LEFT : return "left";
+        case VIZ_BT_LOOK_UP : return "lookup";
+        case VIZ_BT_LOOK_DOWN : return "lookdown";
+        case VIZ_BT_MOVE_UP : return "moveup";
+        case VIZ_BT_MOVE_DOWN : return "movedown";
+        case VIZ_BT_LAND : return "land";
 
-        case VIZ_BT_SELECT_WEAPON1 : return strdup("slot 1");
-        case VIZ_BT_SELECT_WEAPON2 : return strdup("slot 2");
-        case VIZ_BT_SELECT_WEAPON3 : return strdup("slot 3");
-        case VIZ_BT_SELECT_WEAPON4 : return strdup("slot 4");
-        case VIZ_BT_SELECT_WEAPON5 : return strdup("slot 5");
-        case VIZ_BT_SELECT_WEAPON6 : return strdup("slot 6");
-        case VIZ_BT_SELECT_WEAPON7 : return strdup("slot 7");
-        case VIZ_BT_SELECT_WEAPON8 : return strdup("slot 8");
-        case VIZ_BT_SELECT_WEAPON9 : return strdup("slot 9");
-        case VIZ_BT_SELECT_WEAPON0 : return strdup("slot 0");
+        case VIZ_BT_SELECT_WEAPON1 : return "slot 1";
+        case VIZ_BT_SELECT_WEAPON2 : return "slot 2";
+        case VIZ_BT_SELECT_WEAPON3 : return "slot 3";
+        case VIZ_BT_SELECT_WEAPON4 : return "slot 4";
+        case VIZ_BT_SELECT_WEAPON5 : return "slot 5";
+        case VIZ_BT_SELECT_WEAPON6 : return "slot 6";
+        case VIZ_BT_SELECT_WEAPON7 : return "slot 7";
+        case VIZ_BT_SELECT_WEAPON8 : return "slot 8";
+        case VIZ_BT_SELECT_WEAPON9 : return "slot 9";
+        case VIZ_BT_SELECT_WEAPON0 : return "slot 0";
 
-        case VIZ_BT_SELECT_NEXT_WEAPON : return strdup("weapnext");
-        case VIZ_BT_SELECT_PREV_WEAPON : return strdup("weapprev");
-        case VIZ_BT_DROP_SELECTED_WEAPON : return strdup("weapdrop");
+        case VIZ_BT_SELECT_NEXT_WEAPON : return "weapnext";
+        case VIZ_BT_SELECT_PREV_WEAPON : return "weapprev";
+        case VIZ_BT_DROP_SELECTED_WEAPON : return "weapdrop";
 
-        case VIZ_BT_ACTIVATE_SELECTED_ITEM : return strdup("invuse");
-        case VIZ_BT_SELECT_NEXT_ITEM : return strdup("invnext");
-        case VIZ_BT_SELECT_PREV_ITEM : return strdup("invprev");
-        case VIZ_BT_DROP_SELECTED_ITEM : return strdup("invdrop");
+        case VIZ_BT_ACTIVATE_SELECTED_ITEM : return "invuse";
+        case VIZ_BT_SELECT_NEXT_ITEM : return "invnext";
+        case VIZ_BT_SELECT_PREV_ITEM : return "invprev";
+        case VIZ_BT_DROP_SELECTED_ITEM : return "invdrop";
 
         case VIZ_BT_VIEW_PITCH_AXIS :
         case VIZ_BT_VIEW_ANGLE_AXIS :
         case VIZ_BT_FORWARD_BACKWARD_AXIS :
         case VIZ_BT_LEFT_RIGHT_AXIS :
         case VIZ_BT_UP_DOWN_AXIS :
-        default : return strdup("");
+        default : return "";
     }
 }
 
@@ -242,23 +242,7 @@ void VIZ_ResetDiscontinuousBT(){
     }
 }
 
-char* VIZ_AddStateToBTCommmand(char *& cmd, double state){
-    size_t cmdLen = strlen(cmd);
-    char *stateCmd = new char[cmdLen + 2];
-    if (state != 0) stateCmd[0] = '+';
-    else stateCmd[0] = '-';
-    strncpy(stateCmd + 1, cmd, cmdLen);
-    stateCmd[cmdLen + 1] = '\0';
-
-    delete[] cmd;
-    cmd = stateCmd;
-
-    return stateCmd;
-}
-
 void VIZ_AddBTCommand(VIZButton button, double state){
-
-    char* buttonCmd = VIZ_BTToCommand(button);
 
     switch(button){
         case VIZ_BT_ATTACK :
@@ -279,10 +263,13 @@ void VIZ_AddBTCommand(VIZButton button, double state){
         case VIZ_BT_LOOK_UP :
         case VIZ_BT_LOOK_DOWN :
         case VIZ_BT_MOVE_UP :
-        case VIZ_BT_MOVE_DOWN:
-            VIZ_AddStateToBTCommmand(buttonCmd, state);
-            VIZ_Command(buttonCmd);
+        case VIZ_BT_MOVE_DOWN: {
+            // AddCommandString needs a writable, null-terminated buffer.
+            std::string command = state != 0 ? "+" : "-";
+            command += VIZ_BTToCommand(button);
+            VIZ_Command(&command[0]);
             break;
+        }
 
         case VIZ_BT_TURN180 :
         case VIZ_BT_LAND :
@@ -303,7 +290,10 @@ void VIZ_AddBTCommand(VIZButton button, double state){
         case VIZ_BT_SELECT_NEXT_ITEM :
         case VIZ_BT_SELECT_PREV_ITEM :
         case VIZ_BT_DROP_SELECTED_ITEM :
-            if (state) VIZ_Command(buttonCmd);
+            if (state) {
+                std::string command = VIZ_BTToCommand(button);
+                VIZ_Command(&command[0]);
+            }
             break;
 
         case VIZ_BT_VIEW_PITCH_AXIS :
@@ -314,8 +304,6 @@ void VIZ_AddBTCommand(VIZButton button, double state){
             if(state != 0) VIZ_AddAxisBT(button, state);
             break;
     }
-
-    delete[] buttonCmd;
 }
 
 void VIZ_InputInit() {

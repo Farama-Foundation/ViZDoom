@@ -37,6 +37,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <utility>
 
 
 namespace vizdoom {
@@ -145,7 +146,7 @@ namespace vizdoom {
 
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
 
-        this->doomController->restartMap(recordingFilePath);
+        this->doomController->restartMap(std::move(recordingFilePath));
         this->resetState();
     }
 
@@ -154,7 +155,7 @@ namespace vizdoom {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
 
         //this->doomController->restartMap(); // Workaround for some problems
-        this->doomController->playDemo(filePath, player);
+        this->doomController->playDemo(std::move(filePath), player);
         this->resetState();
     }
 
@@ -334,9 +335,9 @@ namespace vizdoom {
             }
 
             /* Update buffers */
-            const int channels = this->getScreenChannels();
-            const int width = this->getScreenWidth();
-            const int height = this->getScreenHeight();
+            const size_t channels = this->getScreenChannels();
+            const size_t width = this->getScreenWidth();
+            const size_t height = this->getScreenHeight();
 
             const size_t graySize = width * height;
             const size_t colorSize = graySize * channels;
@@ -347,7 +348,7 @@ namespace vizdoom {
             /* Audio */
             if (this->doomController->isAudioBufferEnabled()) {
                 const int16_t *audioBuf = this->doomController->getAudioBuffer();
-                const size_t audioSize = SOUND_NUM_CHANNELS * this->getAudioSamplesPerTic() * this->getAudioBufferSize();
+                const size_t audioSize = static_cast<size_t>(SOUND_NUM_CHANNELS) * this->getAudioSamplesPerTic() * this->getAudioBufferSize();
                 this->state->audioBuffer = std::make_shared<std::vector<int16_t>>(audioBuf, audioBuf + audioSize);
             }
 
@@ -477,6 +478,7 @@ namespace vizdoom {
         return this->availableButtons;
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::setAvailableButtons(std::vector<Button> buttons) {
         this->clearAvailableButtons();
         for(auto i : buttons) this->addAvailableButton(i);
@@ -515,6 +517,7 @@ namespace vizdoom {
         return this->availableGameVariables;
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::setAvailableGameVariables(std::vector<GameVariable> variables){
         this->clearAvailableGameVariables();
         for(auto i : variables) this->addAvailableGameVariable(i);
@@ -538,15 +541,15 @@ namespace vizdoom {
 
     void DoomGame::setGameArgs(std::string args) {
         this->clearGameArgs();
-        this->addGameArgs(args);
+        this->addGameArgs(std::move(args));
     }
 
     void DoomGame::addGameArgs(std::string args) {
         if (args.length() != 0) {
             std::vector<std::string> argsVec;
-            b::split(argsVec, args, b::is_any_of("\t\n "));
+            b::split(argsVec, args, [](char ch) { return ch == '\t' || ch == '\n' || ch == ' '; });
             for (auto &arg : argsVec){
-                if (arg.length() > 0) this->doomController->addCustomArg(arg);
+                if (arg.length() > 0) this->doomController->addCustomArg(std::move(arg));
             }
         }
     }
@@ -561,6 +564,7 @@ namespace vizdoom {
         return argsStr;
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::sendGameCommand(std::string cmd) {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         this->doomController->sendCommand(cmd);
@@ -581,18 +585,19 @@ namespace vizdoom {
 
     std::string DoomGame::getViZDoomPath() { return this->doomController->getExePath(); }
 
-    void DoomGame::setViZDoomPath(std::string filePath) { this->doomController->setExePath(filePath); }
+    void DoomGame::setViZDoomPath(std::string filePath) { this->doomController->setExePath(std::move(filePath)); }
 
     std::string DoomGame::getDoomGamePath() { return this->doomController->getIwadPath(); }
 
-    void DoomGame::setDoomGamePath(std::string filePath) { this->doomController->setIwadPath(filePath); }
+    void DoomGame::setDoomGamePath(std::string filePath) { this->doomController->setIwadPath(std::move(filePath)); }
 
     std::string DoomGame::getDoomScenarioPath() { return this->doomController->getFilePath(); }
 
-    void DoomGame::setDoomScenarioPath(std::string filePath) { this->doomController->setFilePath(filePath); }
+    void DoomGame::setDoomScenarioPath(std::string filePath) { this->doomController->setFilePath(std::move(filePath)); }
 
     std::string DoomGame::getDoomMap() { return this->doomController->getMap(); }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::setDoomMap(std::string map) {
         this->doomController->setMap(map);
         if (this->isRunning()) this->resetState();
@@ -604,7 +609,7 @@ namespace vizdoom {
 
     std::string DoomGame::getDoomConfigPath() { return this->doomController->getConfigPath(); }
 
-    void DoomGame::setDoomConfigPath(std::string filePath) { this->doomController->setConfigPath(filePath); }
+    void DoomGame::setDoomConfigPath(std::string filePath) { this->doomController->setConfigPath(std::move(filePath)); }
 
     unsigned int DoomGame::getSeed() { return this->doomController->getInstanceSeed(); }
 
@@ -858,21 +863,25 @@ namespace vizdoom {
 
     ScreenFormat DoomGame::getScreenFormat() { return this->doomController->getScreenFormat(); }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     bool DoomGame::loadConfig(std::string filePath) {
         ConfigLoader configLoader(this);
         return configLoader.load(filePath);
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     bool DoomGame::setConfig(std::string configString) {
         ConfigLoader configLoader(this);
         return configLoader.set(configString);
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::save(std::string filePath){
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         this->doomController->saveGame(filePath);
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::load(std::string filePath){
         this->doomController->loadGame(filePath);
         updateState();

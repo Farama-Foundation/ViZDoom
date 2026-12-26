@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_DEFINES_H__
-#define __VIZ_DEFINES_H__
+#ifndef VIZ_DEFINES_H_
+#define VIZ_DEFINES_H_
 
 #include <stdlib.h>
 #include <boost/current_function.hpp>
@@ -34,7 +34,7 @@
 #define VIZ_PLAYER_NUM              consoleplayer
 #define VIZ_PLAYER                  players[consoleplayer]
 #define VIZ_MAX_PLAYERS             MAXPLAYERS // 16
-#define VIZ_MAX_PLAYER_NAME_LEN     MAXPLAYERNAME + 1 // (127 + 1 = 128, old: 15 + 1 = 16)
+#define VIZ_MAX_PLAYER_NAME_LEN     (MAXPLAYERNAME + 1) // (127 + 1 = 128, old: 15 + 1 = 16)
 #define VIZ_MAX_NAME_LEN            VIZ_MAX_PLAYER_NAME_LEN
 
 #define VIZ_FUNC                    BOOST_CURRENT_FUNCTION

@@ -172,7 +172,7 @@ inline double VIZ_PitchToDouble(fixed_t pitch) {
     return static_cast<double>(pitch) / 32768.0 * 180.0 / 65536.0;
 }
 
-int VIZ_CheckItem(FName name) {
+int VIZ_CheckItem(const FName &name) {
     if(VIZ_PLAYER.mo != NULL) {
         AInventory *item = VIZ_PLAYER.mo->FindInventory(name);
         if(item != NULL) return item->Amount;

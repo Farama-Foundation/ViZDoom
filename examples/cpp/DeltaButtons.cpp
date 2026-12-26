@@ -1,8 +1,7 @@
 #include "ViZDoom.h"
+#include <exception>
 #include <iostream>
 #include <vector>
-#include <cstdlib>
-#include <ctime>
 #include <chrono>
 #include <thread>
 
@@ -12,27 +11,27 @@ void sleep(unsigned int time){
 
 using namespace vizdoom;
 
-int main(){
+int main() try {
 
     std::cout << "\n\nDELTA BUTTONS EXAMPLE\n\n";
 
 
-    DoomGame *game = new DoomGame();
+    DoomGame game;
 
-    game->setViZDoomPath("../../bin/vizdoom");
+    game.setViZDoomPath("../../bin/vizdoom");
 
-    game->setDoomGamePath("../../bin/freedoom2.wad");
-    //game->setDoomGamePath("../../bin/doom2.wad");      // Not provided with environment due to licences.
+    game.setDoomGamePath("../../bin/freedoom2.wad");
+    //game.setDoomGamePath("../../bin/doom2.wad");      // Not provided with environment due to licences.
 
-    game->setDoomMap("map01");
+    game.setDoomMap("map01");
 
-    game->setScreenResolution(RES_640X480);
+    game.setScreenResolution(RES_640X480);
 
     // Adds delta buttons that will be allowed and set the maximum allowed value (optional).
-    game->addAvailableButton(MOVE_FORWARD_BACKWARD_DELTA, 10);
-    game->addAvailableButton(MOVE_LEFT_RIGHT_DELTA, 5);
-    game->addAvailableButton(TURN_LEFT_RIGHT_DELTA, 5);
-    game->addAvailableButton(LOOK_UP_DOWN_DELTA);
+    game.addAvailableButton(MOVE_FORWARD_BACKWARD_DELTA, 10);
+    game.addAvailableButton(MOVE_LEFT_RIGHT_DELTA, 5);
+    game.addAvailableButton(TURN_LEFT_RIGHT_DELTA, 5);
+    game.addAvailableButton(LOOK_UP_DOWN_DELTA);
 
     // For normal buttons (binary) all values other than 0 are interpreted as pushed.
     // For delta buttons values determine a precision/speed.
@@ -48,37 +47,32 @@ int main(){
 
     // Delta buttons in spectator modes correspond to mouse movements.
     // Maximum allowed values also apply to spectator modes.
-    //game->addGameArgs("+freelook 1");     //Use this to enable looking around with the mouse.
-    //game->setMode(SPECTATOR);
+    //game.addGameArgs("+freelook 1");     //Use this to enable looking around with the mouse.
+    //game.setMode(SPECTATOR);
 
-    game->setWindowVisible(true);
-    game->init();
-
-    std::srand(time(0));
+    game.setWindowVisible(true);
+    game.init();
 
     int episodes = 10;
     unsigned int sleepTime = 28;
 
-    // Use this to remember last shaping reward value.
-    double lastTotalShapingReward = 0;
-
     for (int i = 0; i < episodes; ++i) {
 
         std::cout << "Episode #" << i + 1 << "\n";
-        game->newEpisode();
+        game.newEpisode();
 
-        while (!game->isEpisodeFinished()) {
+        while (!game.isEpisodeFinished()) {
 
-            GameStatePtr state = game->getState();
-            game->makeAction(action);
+            GameStatePtr state = game.getState();
+            game.makeAction(action);
 
-            unsigned int time = game->getEpisodeTime();
+            const int time = game.getEpisodeTime();
 
             action[0] = time % 100 - 50;
             action[1] = time % 100 - 50;
             action[2] = time % 100 - 50;
 
-            if(!time % 50) action[3] = -action[3];
+            if (time % 50 == 0) action[3] = -action[3];
 
             std::cout << "State #" << state->number << "\n";
             std::cout << "Action made:";
@@ -92,6 +86,8 @@ int main(){
     }
 
     // It will be done automatically in destructor but after close You can init it again with different settings.
-    game->close();
-    delete game;
+    game.close();
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return 1;
 }

@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_TYPES_H__
-#define __VIZDOOM_TYPES_H__
+#ifndef VIZDOOM_TYPES_H_
+#define VIZDOOM_TYPES_H_
 
 #include "ViZDoomConsts.h"
 

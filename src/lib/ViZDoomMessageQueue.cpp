@@ -24,9 +24,11 @@
 #include "ViZDoomMessageQueue.h"
 #include "ViZDoomExceptions.h"
 
+#include <utility>
+
 namespace vizdoom {
 
-    MessageQueue::MessageQueue(std::string name) : name(name) {
+    MessageQueue::MessageQueue(std::string name) : name(std::move(name)) {
         this->init();
     }
 

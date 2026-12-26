@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_H__
-#define __VIZDOOM_H__
+#ifndef VIZDOOM_H_
+#define VIZDOOM_H_
 
 #include "ViZDoomConsts.h"
 #include "ViZDoomExceptions.h"
