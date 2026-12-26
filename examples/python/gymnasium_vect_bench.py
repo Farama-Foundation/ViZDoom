@@ -27,9 +27,9 @@ n_steps = 1000
 
 if __name__ == "__main__":
 
-    # Pick an environment VizdoomCorridor-v1
+    # Pick an environment VizdoomDeadlyCorridor-v1
     envs = gymnasium.make_vec(
-        "VizdoomCorridor-v1", num_envs=args.n_envs, vectorization_mode=args.mode
+        "VizdoomDeadlyCorridor-v1", num_envs=args.n_envs, vectorization_mode=args.mode
     )
 
     # Time it
