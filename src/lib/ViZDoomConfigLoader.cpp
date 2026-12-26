@@ -41,13 +41,9 @@ namespace vizdoom {
     namespace b = boost;
     using namespace b::algorithm;
 
-    ConfigLoader::ConfigLoader(DoomGame *game) : game(game) {
+    ConfigLoader::ConfigLoader(DoomGame *game) : game(game) {}
 
-    }
-
-    ConfigLoader::~ConfigLoader() {
-
-    }
+    ConfigLoader::~ConfigLoader() {}
 
     bool ConfigLoader::stringToBool(const std::string &boolString) {
         if (boolString == "true" || boolString == "1") return true;
@@ -62,7 +58,7 @@ namespace vizdoom {
     }
 
     unsigned int ConfigLoader::stringToUint(const std::string &str) {
-        unsigned int value = b::lexical_cast <unsigned int> (str);
+        unsigned int value = b::lexical_cast<unsigned int>(str);
         if (str[0] == '-') throw b::bad_lexical_cast();
         return value;
     }
@@ -188,7 +184,7 @@ namespace vizdoom {
 
         if (str == "look_up_down_delta") return LOOK_UP_DOWN_DELTA;
         if (str == "turn_left_right_delta") return TURN_LEFT_RIGHT_DELTA;
-        if (str == "move_forward_backward_delta")return MOVE_FORWARD_BACKWARD_DELTA;
+        if (str == "move_forward_backward_delta") return MOVE_FORWARD_BACKWARD_DELTA;
         if (str == "move_left_right_delta") return MOVE_LEFT_RIGHT_DELTA;
         if (str == "move_up_down_delta") return MOVE_UP_DOWN_DELTA;
 
@@ -303,7 +299,7 @@ namespace vizdoom {
         if (str == "angle") return ANGLE;
         if (str == "pitch") return PITCH;
         if (str == "roll") return ROLL;
-        if(str == "view_height") return VIEW_HEIGHT;
+        if (str == "view_height") return VIEW_HEIGHT;
         if (str == "velocity_x") return VELOCITY_X;
         if (str == "velocity_y") return VELOCITY_Y;
         if (str == "velocity_z") return VELOCITY_Z;
@@ -339,7 +335,7 @@ namespace vizdoom {
         throw std::exception();
     }
 
-    typedef b::tokenizer<b::char_separator<char> > tokenizer;
+    typedef b::tokenizer<b::char_separator<char>> tokenizer;
 
     bool ConfigLoader::parseListProperty(int &line_number, std::string &value, std::istream &input,
                                          std::vector<std::string> &output) {
@@ -350,8 +346,7 @@ namespace vizdoom {
                 ++line_number;
                 std::getline(input, value);
                 trim_all(value);
-                if (!value.empty() && value[0] == '#')
-                    value = "";
+                if (!value.empty() && value[0] == '#') value = "";
             } else
                 break;
         }
@@ -365,8 +360,7 @@ namespace vizdoom {
             std::string newline;
             std::getline(input, newline);
             trim_all(newline);
-            if (!newline.empty() && newline[0] != '#')
-                value += std::string(" ") + newline;
+            if (!newline.empty() && newline[0] != '#') value += std::string(" ") + newline;
         }
         if (value.empty() || value[value.size() - 1] != '}') return false;
 
@@ -383,7 +377,8 @@ namespace vizdoom {
         return true;
     }
 
-    bool ConfigLoader::parseConfig(std::istream &input, const std::string &sourceDesc, const std::string &configFilePath) {
+    bool ConfigLoader::parseConfig(std::istream &input, const std::string &sourceDesc,
+                                   const std::string &configFilePath) {
         bool success = true;
 
         std::string line;
@@ -419,13 +414,12 @@ namespace vizdoom {
                 key = line.substr(0, equals_sign_pos);
                 val = line.substr(equals_sign_pos + 1);
             } else {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Syntax error in line #" <<
-                          lineNumber << ". Line ignored.\n";
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Syntax error in line #"
+                          << lineNumber << ". Line ignored.\n";
 
                 success = false;
                 continue;
             }
-
 
             rawVal = val;
             trim_all(key);
@@ -434,13 +428,12 @@ namespace vizdoom {
             to_lower(val);
             to_lower(key);
             if (key.empty()) {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Empty key in line #" <<
-                          lineNumber << ". Line ignored.\n";
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Empty key in line #" << lineNumber
+                          << ". Line ignored.\n";
 
                 success = false;
                 continue;
             }
-
 
             /* Parse enum list properties */
 
@@ -455,23 +448,22 @@ namespace vizdoom {
                         for (i = 0; i < strButtons.size(); ++i) {
                             buttons.push_back(ConfigLoader::stringToButton(strButtons[i]));
                         }
-                        
+
                         if (!append) this->game->clearAvailableButtons();
-                        
+
                         for (i = 0; i < buttons.size(); ++i) {
                             this->game->addAvailableButton(buttons[i]);
                         }
-                    }
-                    catch (std::exception) {
-                        std::cerr << "WARNING! Loading config from: \"" << sourceDesc <<
-                                  "\". Unsupported value in lines " << start_line << "-" << lineNumber << ": " <<
-                                  strButtons[i] << ". Lines ignored.\n";
+                    } catch (std::exception) {
+                        std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                                  << "\". Unsupported value in lines " << start_line << "-" << lineNumber << ": "
+                                  << strButtons[i] << ". Lines ignored.\n";
 
                         success = false;
                     }
                 } else {
-                    std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Syntax error in lines " <<
-                              start_line << "-" << lineNumber << ". Lines ignored.\n";
+                    std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Syntax error in lines "
+                              << start_line << "-" << lineNumber << ". Lines ignored.\n";
 
                     success = false;
                 }
@@ -492,21 +484,20 @@ namespace vizdoom {
                         }
 
                         if (!append) this->game->clearAvailableGameVariables();
-                        
+
                         for (i = 0; i < variables.size(); ++i) {
                             this->game->addAvailableGameVariable(variables[i]);
                         }
-                    }
-                    catch (std::exception) {
-                        std::cerr << "WARNING! Loading config from: \"" << sourceDesc <<
-                                  "\". Unsupported value in lines " << start_line << "-" << lineNumber << ": " <<
-                                  str_variables[i] << ". Lines ignored.\n";
+                    } catch (std::exception) {
+                        std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                                  << "\". Unsupported value in lines " << start_line << "-" << lineNumber << ": "
+                                  << str_variables[i] << ". Lines ignored.\n";
 
                         success = false;
                     }
                 } else {
-                    std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Syntax error in lines " <<
-                              start_line << "-" << lineNumber << ". Lines ignored.\n";
+                    std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Syntax error in lines "
+                              << start_line << "-" << lineNumber << ". Lines ignored.\n";
 
                     success = false;
                 }
@@ -525,18 +516,18 @@ namespace vizdoom {
 
             /* Check if "+=" was not used for non-list property */
             if (append) {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc <<
-                          "\". \"+=\" is not supported for non-list properties. Line #" << lineNumber << " ignored.\n";
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                          << "\". \"+=\" is not supported for non-list properties. Line #" << lineNumber
+                          << " ignored.\n";
 
                 success = false;
                 continue;
             }
 
-
             /* Check if value is not empty */
             if (val.empty()) {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Empty value in line #" <<
-                          lineNumber << ". Line ignored.\n";
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Empty value in line #"
+                          << lineNumber << ". Line ignored.\n";
 
                 success = false;
                 continue;
@@ -547,36 +538,29 @@ namespace vizdoom {
                 if (key == "seed") {
                     this->game->setSeed(stringToUint(val));
                     continue;
-                }
-                else if (key == "episode_timeout" || key == "episodetimeout") {
+                } else if (key == "episode_timeout" || key == "episodetimeout") {
                     this->game->setEpisodeTimeout(stringToUint(val));
                     continue;
-                }
-                else if (key == "episode_start_time" || key == "episodestarttime") {
+                } else if (key == "episode_start_time" || key == "episodestarttime") {
                     this->game->setEpisodeStartTime(stringToUint(val));
                     continue;
-                }
-                else if (key == "doom_skill" || key == "doomskill") {
+                } else if (key == "doom_skill" || key == "doomskill") {
                     this->game->setDoomSkill(stringToUint(val));
                     continue;
-                }
-                else if (key == "ticrate") {
+                } else if (key == "ticrate") {
                     this->game->setTicrate(stringToUint(val));
                     continue;
-                }
-                else if (key == "audio_buffer_size" || key == "audiobuffersize") {
+                } else if (key == "audio_buffer_size" || key == "audiobuffersize") {
                     this->game->setAudioBufferSize(stringToUint(val));
                     continue;
-                }
-                else if (key == "notifications_buffer_size" || key == "notificationsbuffersize") {
+                } else if (key == "notifications_buffer_size" || key == "notificationsbuffersize") {
                     this->game->setNotificationsBufferSize(stringToUint(val));
                     continue;
                 }
-            }
-            catch (b::bad_lexical_cast &) {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc <<
-                          "\". Unsigned int value expected instead of: " << rawVal << " in line #" << lineNumber <<
-                          ". Line ignored.\n";
+            } catch (b::bad_lexical_cast &) {
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                          << "\". Unsigned int value expected instead of: " << rawVal << " in line #" << lineNumber
+                          << ". Line ignored.\n";
 
                 success = false;
                 continue;
@@ -587,71 +571,56 @@ namespace vizdoom {
                 if (key == "living_reward" || key == "livingreward") {
                     this->game->setLivingReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "death_penalty" || key == "deathpenalty") {
+                } else if (key == "death_penalty" || key == "deathpenalty") {
                     this->game->setDeathPenalty(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "death_reward" || key == "deathreward") {
+                } else if (key == "death_reward" || key == "deathreward") {
                     this->game->setDeathReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "map_exit_reward" || key == "mapexitreward") {
+                } else if (key == "map_exit_reward" || key == "mapexitreward") {
                     this->game->setMapExitReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "kill_reward" || key == "killreward") {
+                } else if (key == "kill_reward" || key == "killreward") {
                     this->game->setKillReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "item_reward" || key == "itemreward") {
+                } else if (key == "item_reward" || key == "itemreward") {
                     this->game->setItemReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "secret_reward" || key == "secretreward") {
+                } else if (key == "secret_reward" || key == "secretreward") {
                     this->game->setSecretReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "frag_reward" || key == "fragreward") {
+                } else if (key == "frag_reward" || key == "fragreward") {
                     this->game->setFragReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "hit_reward" || key == "hitreward") {
+                } else if (key == "hit_reward" || key == "hitreward") {
                     this->game->setHitReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "hit_taken_penalty" || key == "hittakenpenalty") {
+                } else if (key == "hit_taken_penalty" || key == "hittakenpenalty") {
                     this->game->setHitTakenPenalty(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "hit_taken_reward" || key == "hittakenreward") {
+                } else if (key == "hit_taken_reward" || key == "hittakenreward") {
                     this->game->setHitTakenReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "damage_made_reward" || key == "damagemadereward") {
+                } else if (key == "damage_made_reward" || key == "damagemadereward") {
                     this->game->setDamageMadeReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "damage_taken_penalty" || key == "damagetakenpenalty") {
+                } else if (key == "damage_taken_penalty" || key == "damagetakenpenalty") {
                     this->game->setDamageTakenPenalty(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "damage_taken_reward" || key == "damagetakenreward") {
+                } else if (key == "damage_taken_reward" || key == "damagetakenreward") {
                     this->game->setDamageTakenReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "health_reward" || key == "healthreward") {
+                } else if (key == "health_reward" || key == "healthreward") {
                     this->game->setHealthReward(b::lexical_cast<double>(val));
                     continue;
-                }
-                else if (key == "armor_reward" || key == "armorreward") {
+                } else if (key == "armor_reward" || key == "armorreward") {
                     this->game->setArmorReward(b::lexical_cast<double>(val));
                     continue;
                 }
-            }
-            catch (b::bad_lexical_cast &) {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Float value expected instead of: " <<
-                          rawVal << " in line #" << lineNumber << ". Line ignored.\n";
+            } catch (b::bad_lexical_cast &) {
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                          << "\". Float value expected instead of: " << rawVal << " in line #" << lineNumber
+                          << ". Line ignored.\n";
 
                 success = false;
                 continue;
@@ -661,20 +630,16 @@ namespace vizdoom {
             if (key == "doom_map" || key == "doommap") {
                 this->game->setDoomMap(val);
                 continue;
-            }
-            else if (key == "vizdoom_path" || key == "vizdoompath") {
+            } else if (key == "vizdoom_path" || key == "vizdoompath") {
                 this->game->setViZDoomPath(relativePath(originalVal, configFilePath));
                 continue;
-            }
-            else if (key == "doom_game_path" || key == "doomgamepath") {
+            } else if (key == "doom_game_path" || key == "doomgamepath") {
                 this->game->setDoomGamePath(relativePath(originalVal, configFilePath));
                 continue;
-            }
-            else if (key == "doom_scenario_path" || key == "doomscenariopath") {
+            } else if (key == "doom_scenario_path" || key == "doomscenariopath") {
                 this->game->setDoomScenarioPath(relativePath(originalVal, configFilePath));
                 continue;
-            }
-            else if (key == "doom_config_path" || key == "doomconfigpath") {
+            } else if (key == "doom_config_path" || key == "doomconfigpath") {
                 this->game->setDoomConfigPath(relativePath(originalVal, configFilePath));
                 continue;
             }
@@ -684,108 +649,83 @@ namespace vizdoom {
                 if (key == "depth_buffer_enabled" || key == "depthbufferenabled") {
                     this->game->setDepthBufferEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "labels_buffer_enabled" || key == "labelsbufferenabled") {
+                } else if (key == "labels_buffer_enabled" || key == "labelsbufferenabled") {
                     this->game->setLabelsBufferEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "automap_buffer_enabled" || key == "automapbufferenabled") {
+                } else if (key == "automap_buffer_enabled" || key == "automapbufferenabled") {
                     this->game->setAutomapBufferEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "automap_rotate" || key == "automaprotate") {
+                } else if (key == "automap_rotate" || key == "automaprotate") {
                     this->game->setAutomapRotate(stringToBool(val));
                     continue;
-                }
-                else if (key == "automap_render_textures" || key == "automaprendertextures") {
+                } else if (key == "automap_render_textures" || key == "automaprendertextures") {
                     this->game->setAutomapRenderTextures(stringToBool(val));
                     continue;
-                }
-                else if (key == "automap_render_objects_as_sprites" || key == "automaprenderobjectsassprites") {
+                } else if (key == "automap_render_objects_as_sprites" || key == "automaprenderobjectsassprites") {
                     this->game->setAutomapRenderObjectsAsSprites(stringToBool(val));
                     continue;
-                }
-                else if (key == "objects_info_enabled" || key == "objectsinfoenabled") {
+                } else if (key == "objects_info_enabled" || key == "objectsinfoenabled") {
                     this->game->setObjectsInfoEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "sectors_info_enabled" || key == "sectorsinfoenabled") {
+                } else if (key == "sectors_info_enabled" || key == "sectorsinfoenabled") {
                     this->game->setSectorsInfoEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_hud" || key == "renderhud") {
+                } else if (key == "render_hud" || key == "renderhud") {
                     this->game->setRenderHud(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_minimal_hud" || key == "renderminimalhud") {
+                } else if (key == "render_minimal_hud" || key == "renderminimalhud") {
                     this->game->setRenderMinimalHud(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_weapon" || key == "renderweapon") {
+                } else if (key == "render_weapon" || key == "renderweapon") {
                     this->game->setRenderWeapon(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_crosshair" || key == "rendercrosshair") {
+                } else if (key == "render_crosshair" || key == "rendercrosshair") {
                     this->game->setRenderCrosshair(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_decals" || key == "renderdecals") {
+                } else if (key == "render_decals" || key == "renderdecals") {
                     this->game->setRenderDecals(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_particles" || key == "renderparticles") {
+                } else if (key == "render_particles" || key == "renderparticles") {
                     this->game->setRenderParticles(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_effects_sprites" || key == "rendereffectssprites") {
+                } else if (key == "render_effects_sprites" || key == "rendereffectssprites") {
                     this->game->setRenderEffectsSprites(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_messages" || key == "rendermessages") {
+                } else if (key == "render_messages" || key == "rendermessages") {
                     this->game->setRenderMessages(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_corpses" || key == "rendercorpses") {
+                } else if (key == "render_corpses" || key == "rendercorpses") {
                     this->game->setRenderCorpses(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_screen_flashes" || key == "renderscreenflashes") {
+                } else if (key == "render_screen_flashes" || key == "renderscreenflashes") {
                     this->game->setRenderScreenFlashes(stringToBool(val));
                     continue;
-                }
-                else if (key == "render_all_frames" || key == "renderallframes") {
+                } else if (key == "render_all_frames" || key == "renderallframes") {
                     this->game->setRenderAllFrames(stringToBool(val));
                     continue;
-                }
-                else if (key == "window_visible" || key == "windowvisible") {
+                } else if (key == "window_visible" || key == "windowvisible") {
                     this->game->setWindowVisible(stringToBool(val));
                     continue;
-                }
-                else if (key == "console_enabled" || key == "consoleenabled") {
+                } else if (key == "console_enabled" || key == "consoleenabled") {
                     this->game->setConsoleEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "sound_enabled" || key == "soundenabled") {
+                } else if (key == "sound_enabled" || key == "soundenabled") {
                     this->game->setSoundEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "audio_buffer_enabled" || key == "audiobufferenabled") {
+                } else if (key == "audio_buffer_enabled" || key == "audiobufferenabled") {
                     this->game->setAudioBufferEnabled(stringToBool(val));
                     continue;
-                }
-                else if (key == "notifications_buffer_enabled" || key == "notificationsbufferenabled") {
+                } else if (key == "notifications_buffer_enabled" || key == "notificationsbufferenabled") {
                     this->game->setNotificationsBufferEnabled(stringToBool(val));
                     continue;
                 }
-            }
-            catch (std::exception) {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc <<
-                          "\". Boolean value expected insted of: " << rawVal << " in line #" << lineNumber <<
-                          ". Line ignored.\n";
+            } catch (std::exception) {
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                          << "\". Boolean value expected insted of: " << rawVal << " in line #" << lineNumber
+                          << ". Line ignored.\n";
 
                 success = false;
                 continue;
-
             }
 
             /* Parse enum properties */
@@ -794,24 +734,20 @@ namespace vizdoom {
                 if (val == "player") {
                     this->game->setMode(PLAYER);
                     continue;
-                }
-                else if (val == "spectator") {
+                } else if (val == "spectator") {
                     this->game->setMode(SPECTATOR);
                     continue;
-                }
-                else if (val == "async_player") {
+                } else if (val == "async_player") {
                     this->game->setMode(ASYNC_PLAYER);
                     continue;
-                }
-                else if (val == "async_spectator") {
+                } else if (val == "async_spectator") {
                     this->game->setMode(ASYNC_SPECTATOR);
                     continue;
                 }
 
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc <<
-                          "\". (ASYNC_)SPECTATOR || (ASYNC_)PLAYER expected instead of: " << rawVal << " in line #"
-                          << lineNumber <<
-                          ". Line ignored.\n";
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                          << "\". (ASYNC_)SPECTATOR || (ASYNC_)PLAYER expected instead of: " << rawVal << " in line #"
+                          << lineNumber << ". Line ignored.\n";
 
                 success = false;
                 continue;
@@ -821,23 +757,20 @@ namespace vizdoom {
                 if (val == "normal") {
                     this->game->setAutomapMode(NORMAL);
                     continue;
-                }
-                else if (val == "whole") {
+                } else if (val == "whole") {
                     this->game->setAutomapMode(WHOLE);
                     continue;
-                }
-                else if (val == "objects") {
+                } else if (val == "objects") {
                     this->game->setAutomapMode(OBJECTS);
                     continue;
-                }
-                else if (val == "objects_with_size") {
+                } else if (val == "objects_with_size") {
                     this->game->setAutomapMode(OBJECTS_WITH_SIZE);
                     continue;
                 }
 
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc <<
-                          "\". NORMAL || WHOLE || OBJECTS || OBJECTS_WITH_SIZE expected instead of: " << rawVal <<
-                          " in line #" << lineNumber << ". Line ignored.\n";
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc
+                          << "\". NORMAL || WHOLE || OBJECTS || OBJECTS_WITH_SIZE expected instead of: " << rawVal
+                          << " in line #" << lineNumber << ". Line ignored.\n";
 
                 success = false;
                 continue;
@@ -847,41 +780,36 @@ namespace vizdoom {
                 if (key == "screen_resolution" || key == "screenresolution") {
                     this->game->setScreenResolution(stringToResolution(val));
                     continue;
-                }
-                else if (key == "screen_format" || key == "screenformat") {
+                } else if (key == "screen_format" || key == "screenformat") {
                     this->game->setScreenFormat(stringToFormat(val));
                     continue;
-                }
-                else if (key == "audio_sampling_rate" || key == "audiosamplingrate") {
+                } else if (key == "audio_sampling_rate" || key == "audiosamplingrate") {
                     this->game->setAudioSamplingRate(stringToSamplingRate(val));
                     continue;
-                }
-                else if (key == "button_max_value" || key == "buttonmaxvalue") {
+                } else if (key == "button_max_value" || key == "buttonmaxvalue") {
                     size_t space = val.find_first_of(' ');
 
                     if (space == std::string::npos) throw std::exception();
 
                     Button button = ConfigLoader::stringToButton(val.substr(0, space));
                     val = val.substr(space + 1);
-                    unsigned int maxValue = b::lexical_cast < unsigned
-                    int > (val);
+                    unsigned int maxValue = b::lexical_cast<unsigned int>(val);
 
                     if (val[0] == '-') throw b::bad_lexical_cast();
 
                     this->game->setButtonMaxValue(button, maxValue);
                     continue;
                 }
-            }
-            catch (std::exception &) {
-                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Unsupported value: " << rawVal <<
-                          " in line #" << lineNumber << ". Line ignored.\n";
+            } catch (std::exception &) {
+                std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Unsupported value: " << rawVal
+                          << " in line #" << lineNumber << ". Line ignored.\n";
 
                 success = false;
                 continue;
             }
 
-            std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Unsupported key: " << key <<
-                      " in line #" << lineNumber << ". Line ignored.\n";
+            std::cerr << "WARNING! Loading config from: \"" << sourceDesc << "\". Unsupported key: " << key
+                      << " in line #" << lineNumber << ". Line ignored.\n";
 
             success = false;
         }
@@ -900,7 +828,7 @@ namespace vizdoom {
         trim_all(scenarioName);
         to_lower(scenarioName);
         replace_all(scenarioName, " ", "_");
-        if(!ends_with(scenarioName, ".cfg")) {
+        if (!ends_with(scenarioName, ".cfg")) {
             scenarioName += ".cfg";
         }
 
@@ -909,18 +837,21 @@ namespace vizdoom {
 
         // Check if scenario exists in library's scenerios directory
         std::string actualConfigPath;
-        if (fileExistsAndCanBeRead(filePath)) actualConfigPath = filePath;
-        else if (fileExistsAndCanBeRead(workingConfigPath)) actualConfigPath = workingConfigPath;
-        else if (fileExistsAndCanBeRead(sharedConfigPath)) actualConfigPath = sharedConfigPath;
-        else throw FileDoesNotExistException(filePath + " | " + workingConfigPath + " | " + sharedConfigPath);
+        if (fileExistsAndCanBeRead(filePath))
+            actualConfigPath = filePath;
+        else if (fileExistsAndCanBeRead(workingConfigPath))
+            actualConfigPath = workingConfigPath;
+        else if (fileExistsAndCanBeRead(sharedConfigPath))
+            actualConfigPath = sharedConfigPath;
+        else
+            throw FileDoesNotExistException(filePath + " | " + workingConfigPath + " | " + sharedConfigPath);
 
         std::ifstream file(actualConfigPath);
-        std::string configContent((std::istreambuf_iterator<char>(file)),
-                                   std::istreambuf_iterator<char>());
+        std::string configContent((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         file.close();
 
         // When using load(), paths are relative to the config file location
         std::istringstream configStream(configContent);
         return parseConfig(configStream, actualConfigPath, actualConfigPath);
     }
-}
+} // namespace vizdoom

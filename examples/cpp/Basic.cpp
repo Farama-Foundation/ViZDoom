@@ -6,16 +6,13 @@
 #include <chrono>
 #include <thread>
 
-void sleep(unsigned int time){
-    std::this_thread::sleep_for(std::chrono::milliseconds(time));
-}
+void sleep(unsigned int time) { std::this_thread::sleep_for(std::chrono::milliseconds(time)); }
 
 using namespace vizdoom;
 
 int main() try {
 
     std::cout << "\n\nBASIC EXAMPLE\n\n";
-
 
     // Create DoomGame instance. It will run the game and communicate with you.
     DoomGame game;
@@ -82,7 +79,6 @@ int main() try {
     // Initialize the game. Further configuration won't take any effect from now on.
     game.init();
 
-
     // Define some actions. Each list entry corresponds to declared buttons:
     // MOVE_LEFT, MOVE_RIGHT, ATTACK
     // game.getAvailableButtonsSize() can be used to check the number of available buttons.
@@ -115,32 +111,31 @@ int main() try {
             GameStatePtr state = game.getState(); // GameStatePtr is std::shared_ptr<GameState>
 
             // Which consists of:
-            unsigned int n              = state->number;
+            unsigned int n = state->number;
 
             // Game variables
-            std::vector<double> vars    = state->gameVariables;
+            std::vector<double> vars = state->gameVariables;
 
             // Different image buffers (screen, depth, labels, automap)
             // Expect of screen buffer some may be nullptr if not first enabled.
-            ImageBufferPtr screenBuf    = state->screenBuffer;
-            ImageBufferPtr depthBuf     = state->depthBuffer;
-            ImageBufferPtr labelsBuf    = state->labelsBuffer;
-            ImageBufferPtr automapBuf   = state->automapBuffer;
+            ImageBufferPtr screenBuf = state->screenBuffer;
+            ImageBufferPtr depthBuf = state->depthBuffer;
+            ImageBufferPtr labelsBuf = state->labelsBuffer;
+            ImageBufferPtr automapBuf = state->automapBuffer;
             // ImageBufferPtr is std::shared_ptr<ImageBuffer> where Buffer is std::vector<uint8_t>
 
             // Audio buffer
-            AudioBufferPtr audioBuf     = state->audioBuffer;
+            AudioBufferPtr audioBuf = state->audioBuffer;
             // AudioBufferPtr is std::shared_ptr<AudioBuffer> where Buffer is std::vector<int16_t>
 
             // Vector of labeled objects visible in the frame, may be empty if not first enabled.
-            std::vector<Label> labels   = state->labels;
+            std::vector<Label> labels = state->labels;
 
             // Vector of all objects (enemies, pickups, etc.) present in the current episode, may be empty if not first enabled.
             std::vector<Object> objects = state->objects;
 
             // Vector of all sectors (map geometry), may be None if not first enabled.
             std::vector<Sector> sectors = state->sectors;
-
 
             // Make random action and get reward
             double reward = game.makeAction(actions[chooseAction(rng)]);
@@ -162,13 +157,12 @@ int main() try {
             std::cout << "Action reward: " << reward << "\n";
             std::cout << "=====================\n";
 
-            if(sleepTime) sleep(sleepTime);
+            if (sleepTime) sleep(sleepTime);
         }
 
         std::cout << "Episode finished.\n";
         std::cout << "Total reward: " << game.getTotalReward() << "\n";
         std::cout << "************************\n";
-
     }
 
     // It will be done automatically in destructor but after close You can init it again with different settings.

@@ -49,10 +49,10 @@
 #include "a_sharedglobal.h"
 #include "g_level.h"
 
-struct VIZSprite{
-    AActor* actor;
+struct VIZSprite {
+    AActor *actor;
     bool psprite;
-    vissprite_t* vissprite;
+    vissprite_t *vissprite;
     bool labeled;
     BYTE label;
     unsigned int minX;
@@ -61,7 +61,7 @@ struct VIZSprite{
     unsigned int maxY;
     unsigned int pointCount;
 
-    VIZSprite(){
+    VIZSprite() {
         this->actor = NULL;
         this->vissprite = NULL;
         this->psprite = false;
@@ -75,9 +75,8 @@ struct VIZSprite{
     };
 };
 
-class VIZLabelsBuffer{
+class VIZLabelsBuffer {
 public:
-
     VIZLabelsBuffer(unsigned int width, unsigned int height);
     ~VIZLabelsBuffer();
 
@@ -97,24 +96,23 @@ public:
 
     void updateBoundingBox(unsigned int x, unsigned int y);
 
-    void addSprite(AActor *thing, vissprite_t* vis);
-    void addPSprite(AActor *thing, vissprite_t* vis);
-    BYTE getLabel(VIZSprite* sprite);
-    BYTE getLabel(vissprite_t* vis);
+    void addSprite(AActor *thing, vissprite_t *vis);
+    void addPSprite(AActor *thing, vissprite_t *vis);
+    BYTE getLabel(VIZSprite *sprite);
+    BYTE getLabel(vissprite_t *vis);
     void setLabel(BYTE label);
-    void setSprite(vissprite_t* vis);
+    void setSprite(vissprite_t *vis);
     void unsetSprite();
 
     std::vector<VIZSprite> getSprites();
 
-    #ifdef VIZ_LABELS_TEST
-        void testUpdate();
-    #endif
+#ifdef VIZ_LABELS_TEST
+    void testUpdate();
+#endif
 
     std::vector<VIZSprite> sprites;
 
 private:
-
     BYTE *buffer;
     unsigned int bufferSize;
     unsigned int bufferWidth;
@@ -126,12 +124,12 @@ private:
     VIZSprite *currentSprite;
     VIZSprite *pSprite;
 
-    #ifdef VIZ_LABELS_TEST
-        SDL_Window* window;
-        SDL_Surface* surface;
-        SDL_Color colors[256];
-    #endif
+#ifdef VIZ_LABELS_TEST
+    SDL_Window *window;
+    SDL_Surface *surface;
+    SDL_Color colors[256];
+#endif
 };
 
-extern VIZLabelsBuffer* vizLabels;
+extern VIZLabelsBuffer *vizLabels;
 #endif

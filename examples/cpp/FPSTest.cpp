@@ -9,7 +9,6 @@
 using namespace std::chrono;
 using namespace vizdoom;
 
-
 // Rendering options:
 ScreenResolution resolution = RES_320X240;
 ScreenFormat screenFormat = CRCGCB;
@@ -56,7 +55,7 @@ int main() try {
 
     auto start = high_resolution_clock::now();
     for (int i = 0; i < iterations; ++i) {
-        if(game.isEpisodeFinished()) game.newEpisode();
+        if (game.isEpisodeFinished()) game.newEpisode();
 
         GameStatePtr state = game.getState();
         game.makeAction(actions[chooseAction(rng)]);

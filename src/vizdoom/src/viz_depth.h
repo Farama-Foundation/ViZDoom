@@ -36,7 +36,7 @@
 #include <SDL_video.h>
 #endif
 
-class VIZDepthBuffer{
+class VIZDepthBuffer {
 public:
     VIZDepthBuffer(unsigned int width, unsigned int height);
     ~VIZDepthBuffer();
@@ -65,9 +65,9 @@ public:
     void sizeUpdate();
     unsigned int helperBuffer[4];
 
-    #ifdef VIZ_DEPTH_TEST
+#ifdef VIZ_DEPTH_TEST
     void testUpdate();
-    #endif
+#endif
 
 private:
     BYTE *buffer;
@@ -81,12 +81,12 @@ private:
     int tX, tY;
     bool locked;
 
-    #ifdef VIZ_DEPTH_TEST
-    SDL_Window* window;
-    SDL_Surface* surface;
+#ifdef VIZ_DEPTH_TEST
+    SDL_Window *window;
+    SDL_Surface *surface;
     SDL_Color colors[256];
-    #endif
+#endif
 };
 
-extern VIZDepthBuffer* vizDepthMap;
+extern VIZDepthBuffer *vizDepthMap;
 #endif

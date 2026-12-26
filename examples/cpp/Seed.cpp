@@ -6,16 +6,13 @@
 #include <chrono>
 #include <thread>
 
-void sleep(unsigned int time){
-    std::this_thread::sleep_for(std::chrono::milliseconds(time));
-}
+void sleep(unsigned int time) { std::this_thread::sleep_for(std::chrono::milliseconds(time)); }
 
 using namespace vizdoom;
 
 int main() try {
 
     std::cout << "\n\nSEED EXAMPLE\n\n";
-
 
     DoomGame game;
 
@@ -80,14 +77,12 @@ int main() try {
             std::cout << "Seed: " << game.getSeed() << "\n";
             std::cout << "=====================\n";
 
-            if(sleepTime) sleep(sleepTime);
-
+            if (sleepTime) sleep(sleepTime);
         }
 
         std::cout << "Episode finished.\n";
         std::cout << "Total reward: " << game.getTotalReward() << "\n";
         std::cout << "************************\n";
-
     }
 
     // It will be done automatically in destructor but after close You can init it again with different settings.

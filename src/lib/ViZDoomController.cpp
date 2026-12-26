@@ -36,17 +36,16 @@
 #include <utility>
 
 #ifdef _WIN32
-    #include <windows.h>
+#include <windows.h>
 #else
-    #include <unistd.h>
+#include <unistd.h>
 #endif
 
 namespace vizdoom {
 
-    namespace bal       = boost::algorithm;
-    namespace bc        = boost::chrono;
-    namespace bfs       = boost::filesystem;
-
+    namespace bal = boost::algorithm;
+    namespace bc = boost::chrono;
+    namespace bfs = boost::filesystem;
 
     /* Public methods */
     /*----------------------------------------------------------------------------------------------------------------*/
@@ -154,7 +153,6 @@ namespace vizdoom {
         delete _input;
     }
 
-
     /* Flow Control */
     /*----------------------------------------------------------------------------------------------------------------*/
 
@@ -192,9 +190,9 @@ namespace vizdoom {
 
                 // Check version
                 if (this->gameState->VERSION != VIZDOOM_LIB_VERSION)
-                    throw ViZDoomErrorException(
-                            std::string("Controlled ViZDoom version (") + this->gameState->VERSION_STR +
-                            ") does not match library version (" + VIZDOOM_LIB_VERSION_STR + ").");
+                    throw ViZDoomErrorException(std::string("Controlled ViZDoom version (") +
+                                                this->gameState->VERSION_STR + ") does not match library version (" +
+                                                VIZDOOM_LIB_VERSION_STR + ").");
 
                 this->waitForDoomMapStartTime();
 
@@ -211,8 +209,7 @@ namespace vizdoom {
 
                 this->mapLastTic = this->gameState->MAP_TIC;
 
-            }
-            catch (...) {
+            } catch (...) {
                 this->close();
                 throw;
             }
@@ -222,11 +219,11 @@ namespace vizdoom {
     }
 
     void DoomController::close() {
-        try{
+        try {
             if (this->doomRunning) {
                 // Startup can fail before shared memory is attached.
                 // Try to stop demo recording only when game state is available.
-                if (this->gameState && this->gameState->DEMO_RECORDING){
+                if (this->gameState && this->gameState->DEMO_RECORDING) {
                     this->sendCommand("stop");
                     this->MQDoom->send(MSG_CODE_TIC);
                     this->waitForDoomWork();
@@ -234,20 +231,20 @@ namespace vizdoom {
 
                 this->doomRunning = false;
                 this->doomWorking = false;
-                
+
                 // Try to close Doom gently
                 this->MQDoom->send(MSG_CODE_CLOSE);
             }
 
-            #ifdef OS_POSIX
+#ifdef OS_POSIX
             // If the Doom thread is still running, kill the engine process
             if (this->doomThread && !this->doomThread->joinable()) {
-                if(0 == kill(this->doomProcessPid, 0)){
+                if (0 == kill(this->doomProcessPid, 0)) {
                     bpr::child doomProcess(this->doomProcessPid);
                     bpr::terminate(doomProcess);
                 }
             }
-            #endif
+#endif
 
             if (this->doomThread && this->doomThread->joinable()) {
                 this->doomThread->interrupt();
@@ -270,8 +267,9 @@ namespace vizdoom {
                 delete this->MQController;
                 this->MQController = nullptr;
             }
+        } catch (...) {
+            throw;
         }
-        catch (...) { throw; }
 
         this->gameState = nullptr;
         this->input = nullptr;
@@ -286,9 +284,7 @@ namespace vizdoom {
         this->init();
     }
 
-    bool DoomController::isTicPossible() {
-        return !(this->isMapEnded() || this->isMapTimeoutReached());
-    }
+    bool DoomController::isTicPossible() { return !(this->isMapEnded() || this->isMapTimeoutReached()); }
 
     void DoomController::tic(bool update) {
 
@@ -296,11 +292,14 @@ namespace vizdoom {
 
             if (this->isTicPossible()) {
                 this->mapLastTic = this->gameState->MAP_TIC + 1;
-                if (update) this->MQDoom->send(MSG_CODE_TIC_AND_UPDATE);
-                else this->MQDoom->send(MSG_CODE_TIC);
+                if (update)
+                    this->MQDoom->send(MSG_CODE_TIC_AND_UPDATE);
+                else
+                    this->MQDoom->send(MSG_CODE_TIC);
                 this->waitForDoomWork();
             }
-        } else throw ViZDoomIsNotRunningException();
+        } else
+            throw ViZDoomIsNotRunningException();
     }
 
     void DoomController::tics(unsigned int tics, bool update) {
@@ -314,8 +313,10 @@ namespace vizdoom {
         int ticsMade = 0;
 
         for (unsigned int i = 0; i < tics; ++i) {
-            if (i == tics - 1) this->tic(update);
-            else this->tic(false);
+            if (i == tics - 1)
+                this->tic(update);
+            else
+                this->tic(false);
 
             ++ticsMade;
 
@@ -328,15 +329,14 @@ namespace vizdoom {
 
         if (this->allowDoomInput && !this->runDoomAsync) {
             for (int i = BINARY_BUTTON_COUNT; i < BUTTON_COUNT; ++i) {
-                this->input->BT_MAX_VALUE[i - BINARY_BUTTON_COUNT] = this->_input->BT_MAX_VALUE[i - BINARY_BUTTON_COUNT];
+                this->input->BT_MAX_VALUE[i - BINARY_BUTTON_COUNT] =
+                    this->_input->BT_MAX_VALUE[i - BINARY_BUTTON_COUNT];
                 this->input->BT[i] = this->input->BT[i] / ticsMade;
             }
         }
     }
 
-    void DoomController::restartMap(std::string demoPath) {
-        this->setMap(this->map, std::move(demoPath));
-    }
+    void DoomController::restartMap(std::string demoPath) { this->setMap(this->map, std::move(demoPath)); }
 
     void DoomController::respawnPlayer() {
 
@@ -352,7 +352,7 @@ namespace vizdoom {
                     this->MQDoom->send(MSG_CODE_TIC);
                     this->waitForDoomWork();
 
-                    if(!isTicPossible()) return;
+                    if (!isTicPossible()) return;
                 } while (this->gameState->PLAYER_DEAD);
 
                 this->sendCommand(std::string("-use"));
@@ -362,29 +362,23 @@ namespace vizdoom {
                 this->input->BT_AVAILABLE[USE] = useAvailable;
                 this->mapLastTic = this->gameState->MAP_TIC;
 
-            } else this->restartMap();
+            } else
+                this->restartMap();
         }
     }
 
     void DoomController::sendCommand(const std::string &command) {
         if (command.length() >= MQ_MAX_CMD_LEN)
-            throw ViZDoomErrorException("Game command exceeds the maximum length of "
-                + std::to_string(MQ_MAX_CMD_LEN - 1) + " bytes.");
-        if (this->doomRunning && this->MQDoom)
-            this->MQDoom->send(MSG_CODE_COMMAND, command.c_str());
+            throw ViZDoomErrorException("Game command exceeds the maximum length of " +
+                                        std::to_string(MQ_MAX_CMD_LEN - 1) + " bytes.");
+        if (this->doomRunning && this->MQDoom) this->MQDoom->send(MSG_CODE_COMMAND, command.c_str());
     }
 
-    void DoomController::addCustomArg(std::string arg) {
-        this->customArgs.push_back(std::move(arg));
-    }
+    void DoomController::addCustomArg(std::string arg) { this->customArgs.push_back(std::move(arg)); }
 
-    void DoomController::clearCustomArgs() {
-        this->customArgs.clear();
-    }
+    void DoomController::clearCustomArgs() { this->customArgs.clear(); }
 
-    std::vector<std::string> DoomController::getCustomArgs() {
-        return this->customArgs;
-    }
+    std::vector<std::string> DoomController::getCustomArgs() { return this->customArgs; }
 
     bool DoomController::isDoomRunning() { return this->doomRunning; }
 
@@ -398,21 +392,21 @@ namespace vizdoom {
 
             if (this->gameState->DEMO_RECORDING) this->sendCommand("stop");
 
-            if(this->gameState->GAME_MULTIPLAYER){
+            if (this->gameState->GAME_MULTIPLAYER) {
                 this->setDoomSeed(this->getNextDoomSeed());
-                if(this->gameState->GAME_SETTINGS_CONTROLLER) this->sendCommand(std::string("changemap ") + this->map);
-            }
-            else if(this->demoPath.length()){
+                if (this->gameState->GAME_SETTINGS_CONTROLLER) this->sendCommand(std::string("changemap ") + this->map);
+            } else if (this->demoPath.length()) {
                 this->forceDoomSeed(this->getNextDoomSeed());
                 this->sendCommand(std::string("recordmap ") + prepareFilePathCmd(this->demoPath) + " " + this->map);
-            }
-            else {
+            } else {
                 this->forceDoomSeed(this->getNextDoomSeed());
                 this->sendCommand(std::string("map ") + this->map);
             }
 
-            if (map != this->map) this->mapRestartCount = 0;
-            else ++this->mapRestartCount;
+            if (map != this->map)
+                this->mapRestartCount = 0;
+            else
+                ++this->mapRestartCount;
 
             this->mapChanging = true;
 
@@ -430,8 +424,10 @@ namespace vizdoom {
                 ++restartTics;
 
                 if (this->gameState->GAME_MULTIPLAYER) {
-                    if (restartTics % 2) this->sendCommand(std::string("+use"));
-                    else this->sendCommand(std::string("-use"));
+                    if (restartTics % 2)
+                        this->sendCommand(std::string("+use"));
+                    else
+                        this->sendCommand(std::string("-use"));
                 }
 
                 this->MQDoom->send(MSG_CODE_TIC);
@@ -439,8 +435,10 @@ namespace vizdoom {
 
                 if (restartTics > 3 && !this->gameState->GAME_MULTIPLAYER) {
                     if (this->demoPath.length())
-                        this->sendCommand(std::string("recordmap ") + prepareFilePathCmd(this->demoPath) + " " + this->map);
-                    else this->sendCommand(std::string("map ") + this->map);
+                        this->sendCommand(std::string("recordmap ") + prepareFilePathCmd(this->demoPath) + " " +
+                                          this->map);
+                    else
+                        this->sendCommand(std::string("map ") + this->map);
                     restartTics = 0;
                 }
 
@@ -506,14 +504,14 @@ namespace vizdoom {
         }
     }
 
-    void DoomController::saveGame(const std::string &filePath){
+    void DoomController::saveGame(const std::string &filePath) {
         if (this->doomRunning && !this->mapChanging) {
             this->sendCommand(std::string("save ") + filePath);
             this->tics(2, false); // Saving takes 2 tics
         }
     }
 
-    void DoomController::loadGame(const std::string &filePath){
+    void DoomController::loadGame(const std::string &filePath) {
         if (this->doomRunning && !this->mapChanging) {
             this->sendCommand(std::string("load ") + filePath);
             this->tic(true); // Loading takes 1 tic and needs update
@@ -529,11 +527,15 @@ namespace vizdoom {
 
     std::string DoomController::getExePath() { return this->exePath; }
 
-    void DoomController::setExePath(std::string exePath) { if (!this->doomRunning) this->exePath = std::move(exePath); }
+    void DoomController::setExePath(std::string exePath) {
+        if (!this->doomRunning) this->exePath = std::move(exePath);
+    }
 
     std::string DoomController::getIwadPath() { return this->iwadPath; }
 
-    void DoomController::setIwadPath(std::string iwadPath) { if (!this->doomRunning) this->iwadPath = std::move(iwadPath); }
+    void DoomController::setIwadPath(std::string iwadPath) {
+        if (!this->doomRunning) this->iwadPath = std::move(iwadPath);
+    }
 
     std::string DoomController::getFilePath() { return this->filePath; }
 
@@ -546,14 +548,17 @@ namespace vizdoom {
 
     std::string DoomController::getConfigPath() { return this->configPath; }
 
-    void
-    DoomController::setConfigPath(std::string configPath) { if (!this->doomRunning) this->configPath = std::move(configPath); }
+    void DoomController::setConfigPath(std::string configPath) {
+        if (!this->doomRunning) this->configPath = std::move(configPath);
+    }
 
     int DoomController::getSkill() { return this->skill; }
 
     void DoomController::setSkill(int skill) {
-        if (skill > 5) skill = 5;
-        else if (skill < 1) skill = 1;
+        if (skill > 5)
+            skill = 5;
+        else if (skill < 1)
+            skill = 1;
         this->skill = skill;
         if (this->doomRunning) {
             this->sendCommand(std::string("skill set ") + b::lexical_cast<std::string>(this->skill - 1));
@@ -562,8 +567,10 @@ namespace vizdoom {
     }
 
     unsigned int DoomController::getDoomSeed() {
-        if (this->doomRunning) return this->gameState->GAME_STATIC_SEED;
-        else return this->doomSeed;
+        if (this->doomRunning)
+            return this->gameState->GAME_STATIC_SEED;
+        else
+            return this->doomSeed;
     }
 
     void DoomController::setDoomSeed(unsigned int seed) {
@@ -602,13 +609,11 @@ namespace vizdoom {
 
     void DoomController::setMapTimeout(unsigned int tics) { this->mapTimeout = tics; }
 
-    bool DoomController::isMapFirstTic() {
-        return this->doomRunning && this->gameState->MAP_TIC <= this->mapStartTime;
-    }
+    bool DoomController::isMapFirstTic() { return this->doomRunning && this->gameState->MAP_TIC <= this->mapStartTime; }
 
     bool DoomController::isMapLastTic() {
-        return this->doomRunning && this->mapTimeout > 0
-               && this->gameState->MAP_TIC >= this->mapTimeout + this->mapStartTime;
+        return this->doomRunning && this->mapTimeout > 0 &&
+               this->gameState->MAP_TIC >= this->mapTimeout + this->mapStartTime;
     }
 
     bool DoomController::isMapEnded() {
@@ -618,13 +623,11 @@ namespace vizdoom {
 
     bool DoomController::isMapTimeoutReached() {
         // Check if internal or user-defined map timeout has been reached
-        return (this->mapTimeout > 0 && this->mapTimeout + this->mapStartTime <= this->gameState->MAP_TIC) 
-                || (this->gameState->MAP_TICLIMIT > 0 && this->gameState->MAP_TICLIMIT <= this->gameState->MAP_TIC);
+        return (this->mapTimeout > 0 && this->mapTimeout + this->mapStartTime <= this->gameState->MAP_TIC) ||
+               (this->gameState->MAP_TICLIMIT > 0 && this->gameState->MAP_TICLIMIT <= this->gameState->MAP_TIC);
     }
 
-    unsigned int DoomController::getMapLastTic() {
-        return this->mapLastTic;
-    }
+    unsigned int DoomController::getMapLastTic() { return this->mapLastTic; }
 
     void DoomController::setNoConsole(bool console) {
         if (!this->doomRunning) this->noConsole = console;
@@ -634,9 +637,7 @@ namespace vizdoom {
         if (!this->doomRunning) this->noSound = sound;
     }
 
-    bool DoomController::getNoSound() const {
-        return this->noSound;
-    }
+    bool DoomController::getNoSound() const { return this->noSound; }
 
     void DoomController::setScreenResolution(unsigned int width, unsigned int height) {
         if (!this->doomRunning) {
@@ -647,8 +648,10 @@ namespace vizdoom {
 
     /* Depth buffer */
     bool DoomController::isDepthBufferEnabled() {
-        if (this->doomRunning) return this->gameState->DEPTH_BUFFER;
-        else return depth;
+        if (this->doomRunning)
+            return this->gameState->DEPTH_BUFFER;
+        else
+            return depth;
     }
 
     void DoomController::setDepthBufferEnabled(bool depthBuffer) {
@@ -657,8 +660,10 @@ namespace vizdoom {
 
     /* Labels buffer */
     bool DoomController::isLabelsEnabled() {
-        if (this->doomRunning) return this->gameState->LABELS;
-        else return labels;
+        if (this->doomRunning)
+            return this->gameState->LABELS;
+        else
+            return labels;
     }
 
     void DoomController::setLabelsEnabled(bool labels) {
@@ -667,8 +672,10 @@ namespace vizdoom {
 
     /* Automap buffer */
     bool DoomController::isAutomapEnabled() {
-        if (this->doomRunning) return this->gameState->AUTOMAP;
-        else return automap;
+        if (this->doomRunning)
+            return this->gameState->AUTOMAP;
+        else
+            return automap;
     }
 
     void DoomController::setAutomapEnabled(bool automap) {
@@ -693,13 +700,14 @@ namespace vizdoom {
     void DoomController::setAutomapRenderObjectsAsSprites(bool sprites) {
         this->amSprites = sprites;
         if (this->doomRunning) this->setRenderMode(this->getRenderModeValue());
-
     }
 
     /* Objects (actors) and map state */
     bool DoomController::isObjectsEnabled() {
-        if (this->doomRunning) return this->gameState->OBJECTS;
-        else return objects;
+        if (this->doomRunning)
+            return this->gameState->OBJECTS;
+        else
+            return objects;
     }
 
     void DoomController::setObjectsEnabled(bool objects) {
@@ -707,8 +715,10 @@ namespace vizdoom {
     }
 
     bool DoomController::isSectorsEnabled() {
-        if (this->doomRunning) return this->gameState->SECTORS;
-        else return sectors;
+        if (this->doomRunning)
+            return this->gameState->SECTORS;
+        else
+            return sectors;
     }
 
     void DoomController::setSectorsEnabled(bool sectors) {
@@ -730,42 +740,28 @@ namespace vizdoom {
                 case CRCGCB:
                 case RGB24:
                 case CBCGCR:
-                case BGR24:
-                    this->screenChannels = 3;
-                    break;
+                case BGR24: this->screenChannels = 3; break;
                 case RGBA32:
                 case ARGB32:
                 case BGRA32:
-                case ABGR32:
-                    this->screenChannels = 4;
-                    break;
+                case ABGR32: this->screenChannels = 4; break;
                 case GRAY8:
-                case DOOM_256_COLORS8:
-                    this->screenChannels = 1;
-                    break;
-                default:
-                    this->screenChannels = 0;
+                case DOOM_256_COLORS8: this->screenChannels = 1; break;
+                default: this->screenChannels = 0;
             }
 
             switch (format) {
                 case RGB24:
-                case BGR24:
-                    this->screenDepth = 24;
-                    break;
+                case BGR24: this->screenDepth = 24; break;
                 case RGBA32:
                 case ARGB32:
                 case BGRA32:
-                case ABGR32:
-                    this->screenDepth = 32;
-                    break;
+                case ABGR32: this->screenDepth = 32; break;
                 case CRCGCB:
                 case CBCGCR:
                 case GRAY8:
-                case DOOM_256_COLORS8:
-                    this->screenDepth = 8;
-                    break;
-                default:
-                    this->screenDepth = 0;
+                case DOOM_256_COLORS8: this->screenDepth = 8; break;
+                default: this->screenDepth = 0;
             }
         }
         if (this->doomRunning) {
@@ -821,28 +817,30 @@ namespace vizdoom {
         if (this->doomRunning) this->setRenderMode(this->getRenderModeValue());
     }
 
-    void DoomController::setRenderCorpses(bool corpses){
+    void DoomController::setRenderCorpses(bool corpses) {
         this->corpses = corpses;
         if (this->doomRunning) this->setRenderMode(this->getRenderModeValue());
     }
 
-    void DoomController::setRenderScreenFlashes(bool flashes){
+    void DoomController::setRenderScreenFlashes(bool flashes) {
         this->flashes = flashes;
         if (this->doomRunning) this->setRenderMode(this->getRenderModeValue());
     }
 
-    void DoomController::setRenderAllFrames(bool allFrames){
-        this->renderAll = allFrames;
-    }
+    void DoomController::setRenderAllFrames(bool allFrames) { this->renderAll = allFrames; }
 
     unsigned int DoomController::getScreenWidth() {
-        if (this->doomRunning) return this->gameState->SCREEN_WIDTH;
-        else return this->screenWidth;
+        if (this->doomRunning)
+            return this->gameState->SCREEN_WIDTH;
+        else
+            return this->screenWidth;
     }
 
     unsigned int DoomController::getScreenHeight() {
-        if (this->doomRunning) return this->gameState->SCREEN_HEIGHT;
-        else return this->screenHeight;
+        if (this->doomRunning)
+            return this->gameState->SCREEN_HEIGHT;
+        else
+            return this->screenHeight;
     }
 
     unsigned int DoomController::getScreenChannels() { return this->screenChannels; }
@@ -850,36 +848,42 @@ namespace vizdoom {
     unsigned int DoomController::getScreenDepth() { return this->screenDepth; }
 
     size_t DoomController::getScreenPitch() {
-        if (this->doomRunning) return this->gameState->SCREEN_PITCH;
-        else return static_cast<size_t>(this->screenDepth / 8) * this->screenWidth;
+        if (this->doomRunning)
+            return this->gameState->SCREEN_PITCH;
+        else
+            return static_cast<size_t>(this->screenDepth / 8) * this->screenWidth;
     }
 
     ScreenFormat DoomController::getScreenFormat() {
-        if (this->doomRunning) return static_cast<ScreenFormat>(this->gameState->SCREEN_FORMAT);
-        else return this->screenFormat;
+        if (this->doomRunning)
+            return static_cast<ScreenFormat>(this->gameState->SCREEN_FORMAT);
+        else
+            return this->screenFormat;
     }
 
     size_t DoomController::getScreenSize() {
-        if (this->doomRunning) return (size_t) this->gameState->SCREEN_SIZE;
-        else return (size_t) this->screenChannels * this->screenWidth * this->screenHeight;
+        if (this->doomRunning)
+            return (size_t)this->gameState->SCREEN_SIZE;
+        else
+            return (size_t)this->screenChannels * this->screenWidth * this->screenHeight;
     }
 
     int DoomController::getRenderModeValue() {
         int renderMode = 0;
 
-        if(this->hud)           renderMode |= 1;
-        if(this->minHud)        renderMode |= 2;
-        if(this->weapon)        renderMode |= 4;
-        if(this->crosshair)     renderMode |= 8;
-        if(this->decals)        renderMode |= 16;
-        if(this->particles)     renderMode |= 32;
-        if(this->sprites)       renderMode |= 64;
-        if(this->messages)      renderMode |= 128;
-        if(this->amRotate)      renderMode |= 256;
-        if(this->amTextures)    renderMode |= 512;
-        if(this->amSprites)     renderMode |= 1024;
-        if(this->corpses)       renderMode |= 2048;
-        if(this->flashes)       renderMode |= 4096;
+        if (this->hud) renderMode |= 1;
+        if (this->minHud) renderMode |= 2;
+        if (this->weapon) renderMode |= 4;
+        if (this->crosshair) renderMode |= 8;
+        if (this->decals) renderMode |= 16;
+        if (this->particles) renderMode |= 32;
+        if (this->sprites) renderMode |= 64;
+        if (this->messages) renderMode |= 128;
+        if (this->amRotate) renderMode |= 256;
+        if (this->amTextures) renderMode |= 512;
+        if (this->amSprites) renderMode |= 1024;
+        if (this->corpses) renderMode |= 2048;
+        if (this->flashes) renderMode |= 4096;
 
         return renderMode;
     }
@@ -888,50 +892,46 @@ namespace vizdoom {
         this->sendCommand("viz_render_mode " + b::lexical_cast<std::string>(this->getRenderModeValue()));
     }
 
-    bool DoomController::isAudioBufferEnabled() const{
-        if (this->doomRunning) return this->gameState->AUDIO_BUFFER;
-        else return this->softSoundAudio;
+    bool DoomController::isAudioBufferEnabled() const {
+        if (this->doomRunning)
+            return this->gameState->AUDIO_BUFFER;
+        else
+            return this->softSoundAudio;
     }
 
-    void DoomController::setAudioBufferEnabled(bool audioBuffer){
+    void DoomController::setAudioBufferEnabled(bool audioBuffer) {
         if (!this->doomRunning) this->softSoundAudio = audioBuffer;
     }
 
-    int DoomController::getAudioSamplingFreq() const {
-        return this->audioSamplingFreq;
-    }
+    int DoomController::getAudioSamplingFreq() const { return this->audioSamplingFreq; }
 
     void DoomController::setAudioSamplingFreq(int freq) {
-        if (!this->doomRunning){ 
-            this->audioSamplingFreq = freq; 
+        if (!this->doomRunning) {
+            this->audioSamplingFreq = freq;
             this->audioSamplesPerTic = freq / int(DEFAULT_TICRATE);
         }
     }
 
-    int DoomController::getAudioSamplesPerTic() {
-        return this->audioSamplesPerTic;
-    }
+    int DoomController::getAudioSamplesPerTic() { return this->audioSamplesPerTic; }
 
-    int DoomController::getAudioBufferSize() const {
-        return this->audioBufferSizeInTics;
-    }
+    int DoomController::getAudioBufferSize() const { return this->audioBufferSizeInTics; }
 
     void DoomController::setAudioBufferSize(int tics) {
         if (!this->doomRunning) this->audioBufferSizeInTics = tics;
     }
 
     bool DoomController::isNotificationsEnabled() const {
-        if (this->doomRunning) return this->gameState->NOTIFICATIONS;
-        else return this->notifications;
+        if (this->doomRunning)
+            return this->gameState->NOTIFICATIONS;
+        else
+            return this->notifications;
     }
 
     void DoomController::setNotificationsEnabled(bool notifications) {
         if (!this->doomRunning) this->notifications = notifications;
     }
 
-    int DoomController::getNotificationsBufferSize() const {
-        return this->notificationsBufferSizeInTics;
-    }
+    int DoomController::getNotificationsBufferSize() const { return this->notificationsBufferSizeInTics; }
 
     void DoomController::setNotificationsBufferSize(int tics) {
         if (!this->doomRunning) this->notificationsBufferSizeInTics = tics;
@@ -955,16 +955,17 @@ namespace vizdoom {
     SMGameState *const DoomController::getGameState() { return this->gameState; }
 
     double DoomController::getButtonState(Button button) {
-        if (this->doomRunning){
-            if(this->isReplaying()) return this->input->CMD_BT[button];
-            else return this->input->BT[button];
-        }
-        else return 0;
+        if (this->doomRunning) {
+            if (this->isReplaying())
+                return this->input->CMD_BT[button];
+            else
+                return this->input->BT[button];
+        } else
+            return 0;
     }
 
     void DoomController::setButtonState(Button button, double state) {
-        if (button < BUTTON_COUNT && button >= 0 && this->doomRunning)
-            this->input->BT[button] = state;
+        if (button < BUTTON_COUNT && button >= 0 && this->doomRunning) this->input->BT[button] = state;
     }
 
     void DoomController::toggleButtonState(Button button) {
@@ -973,8 +974,10 @@ namespace vizdoom {
     }
 
     bool DoomController::isButtonAvailable(Button button) {
-        if (this->doomRunning) return this->input->BT_AVAILABLE[button];
-        else return this->_input->BT_AVAILABLE[button];
+        if (this->doomRunning)
+            return this->input->BT_AVAILABLE[button];
+        else
+            return this->_input->BT_AVAILABLE[button];
     }
 
     void DoomController::setButtonAvailable(Button button, bool allow) {
@@ -1015,75 +1018,62 @@ namespace vizdoom {
 
     double DoomController::getButtonMaxValue(Button button) {
         if (button >= BINARY_BUTTON_COUNT) {
-            if (this->doomRunning) return this->input->BT_MAX_VALUE[button - BINARY_BUTTON_COUNT];
-            else return this->_input->BT_MAX_VALUE[button - BINARY_BUTTON_COUNT];
-        } else return 1;
+            if (this->doomRunning)
+                return this->input->BT_MAX_VALUE[button - BINARY_BUTTON_COUNT];
+            else
+                return this->_input->BT_MAX_VALUE[button - BINARY_BUTTON_COUNT];
+        } else
+            return 1;
     }
 
     bool DoomController::isAllowDoomInput() { return this->allowDoomInput; }
 
-    void DoomController::setAllowDoomInput(bool set) { if (!this->doomRunning) this->allowDoomInput = set; }
+    void DoomController::setAllowDoomInput(bool set) {
+        if (!this->doomRunning) this->allowDoomInput = set;
+    }
 
     bool DoomController::isRunDoomAsync() { return this->runDoomAsync; }
 
-    void DoomController::setRunDoomAsync(bool set) { if (!this->doomRunning) this->runDoomAsync = set; }
-
+    void DoomController::setRunDoomAsync(bool set) {
+        if (!this->doomRunning) this->runDoomAsync = set;
+    }
 
     /* GameVariables getters */
     /*----------------------------------------------------------------------------------------------------------------*/
 
-    double DoomController::getGameVariable(GameVariable var){
+    double DoomController::getGameVariable(GameVariable var) {
 
         switch (var) {
-            case KILLCOUNT:
-                return this->gameState->MAP_KILLCOUNT;
-            case ITEMCOUNT:
-                return this->gameState->MAP_ITEMCOUNT;
-            case SECRETCOUNT:
-                return this->gameState->MAP_SECRETCOUNT;
-            case FRAGCOUNT:
-                return this->gameState->PLAYER_FRAGCOUNT;
-            case DEATHCOUNT:
-                return this->gameState->PLAYER_DEATHCOUNT;
-            case HITCOUNT:
-                return this->gameState->PLAYER_HITCOUNT;
-            case HITS_TAKEN:
-                return this->gameState->PLAYER_HITS_TAKEN;
-            case DAMAGECOUNT:
-                return this->gameState->PLAYER_DAMAGECOUNT;
-            case DAMAGE_TAKEN:
-                return this->gameState->PLAYER_DAMAGE_TAKEN;
-            case HEALTH:
-                return this->gameState->PLAYER_HEALTH;
-            case ARMOR:
-                return this->gameState->PLAYER_ARMOR;
-            case DEAD:
-                return this->gameState->PLAYER_DEAD;
-            case ON_GROUND:
-                return static_cast<double>(this->gameState->PLAYER_ON_GROUND);
-            case ATTACK_READY:
-                return static_cast<double>(this->gameState->PLAYER_ATTACK_READY);
-            case ALTATTACK_READY:
-                return static_cast<double>(this->gameState->PLAYER_ALTATTACK_READY);
-            case SELECTED_WEAPON:
-                return this->gameState->PLAYER_SELECTED_WEAPON;
-            case SELECTED_WEAPON_AMMO:
-                return this->gameState->PLAYER_SELECTED_WEAPON_AMMO;
-            case PLAYER_NUMBER:
-                return static_cast<double>(this->gameState->PLAYER_NUMBER);
-            case PLAYER_COUNT:
-                return static_cast<double>(this->gameState->PLAYER_COUNT);
+            case KILLCOUNT: return this->gameState->MAP_KILLCOUNT;
+            case ITEMCOUNT: return this->gameState->MAP_ITEMCOUNT;
+            case SECRETCOUNT: return this->gameState->MAP_SECRETCOUNT;
+            case FRAGCOUNT: return this->gameState->PLAYER_FRAGCOUNT;
+            case DEATHCOUNT: return this->gameState->PLAYER_DEATHCOUNT;
+            case HITCOUNT: return this->gameState->PLAYER_HITCOUNT;
+            case HITS_TAKEN: return this->gameState->PLAYER_HITS_TAKEN;
+            case DAMAGECOUNT: return this->gameState->PLAYER_DAMAGECOUNT;
+            case DAMAGE_TAKEN: return this->gameState->PLAYER_DAMAGE_TAKEN;
+            case HEALTH: return this->gameState->PLAYER_HEALTH;
+            case ARMOR: return this->gameState->PLAYER_ARMOR;
+            case DEAD: return this->gameState->PLAYER_DEAD;
+            case ON_GROUND: return static_cast<double>(this->gameState->PLAYER_ON_GROUND);
+            case ATTACK_READY: return static_cast<double>(this->gameState->PLAYER_ATTACK_READY);
+            case ALTATTACK_READY: return static_cast<double>(this->gameState->PLAYER_ALTATTACK_READY);
+            case SELECTED_WEAPON: return this->gameState->PLAYER_SELECTED_WEAPON;
+            case SELECTED_WEAPON_AMMO: return this->gameState->PLAYER_SELECTED_WEAPON_AMMO;
+            case PLAYER_NUMBER: return static_cast<double>(this->gameState->PLAYER_NUMBER);
+            case PLAYER_COUNT: return static_cast<double>(this->gameState->PLAYER_COUNT);
         }
 
         if (var >= AMMO0 && var <= AMMO9)
             return this->gameState->PLAYER_AMMO[var - AMMO0];
         else if (var >= WEAPON0 && var <= WEAPON9)
             return this->gameState->PLAYER_WEAPON[var - WEAPON0];
-        else if(var >= POSITION_X && var <= VELOCITY_Z)
+        else if (var >= POSITION_X && var <= VELOCITY_Z)
             return this->gameState->PLAYER_MOVEMENT[var - POSITION_X];
-        else if(var >= CAMERA_POSITION_X && var <= CAMERA_FOV)
+        else if (var >= CAMERA_POSITION_X && var <= CAMERA_FOV)
             return this->gameState->CAMERA[var - CAMERA_POSITION_X];
-        else if(var >= USER1 && var <= USER60)
+        else if (var >= USER1 && var <= USER60)
             return this->gameState->MAP_USER_VARS[var - USER1];
         else if (var >= PLAYER1_FRAGCOUNT && var <= PLAYER16_FRAGCOUNT)
             return this->gameState->PLAYER_N_FRAGCOUNT[var - PLAYER1_FRAGCOUNT];
@@ -1118,9 +1108,9 @@ namespace vizdoom {
     int DoomController::getFragCount() { return this->gameState->PLAYER_FRAGCOUNT; }
 
     int DoomController::getHitCount() { return this->gameState->PLAYER_HITCOUNT; }
-    
+
     int DoomController::getHitsTaken() { return this->gameState->PLAYER_HITS_TAKEN; }
-    
+
     int DoomController::getDamageCount() { return this->gameState->PLAYER_DAMAGECOUNT; }
 
     int DoomController::getDamageTaken() { return this->gameState->PLAYER_DAMAGE_TAKEN; }
@@ -1133,44 +1123,44 @@ namespace vizdoom {
 
     int DoomController::getPlayerCount() { return this->gameState->PLAYER_COUNT; }
 
-    bool DoomController::isPlayerInGame(unsigned int playerNumber){
+    bool DoomController::isPlayerInGame(unsigned int playerNumber) {
         return playerNumber < MAX_PLAYERS ? this->gameState->PLAYER_N_IN_GAME[playerNumber] : false;
     }
 
-    int DoomController::getPlayerFrags(unsigned int playerNumber){
+    int DoomController::getPlayerFrags(unsigned int playerNumber) {
         return playerNumber < MAX_PLAYERS ? this->gameState->PLAYER_N_FRAGCOUNT[playerNumber] : 0;
     }
 
-    std::string DoomController::getPlayerName(unsigned int playerNumber){
+    std::string DoomController::getPlayerName(unsigned int playerNumber) {
         return playerNumber < MAX_PLAYERS ? std::string(this->gameState->PLAYER_N_NAME[playerNumber]) : "";
     }
 
-    bool DoomController::isPlayerAfk(unsigned int playerNumber){
+    bool DoomController::isPlayerAfk(unsigned int playerNumber) {
         return playerNumber < MAX_PLAYERS ? this->gameState->PLAYER_N_AFK[playerNumber] : false;
     }
 
-    unsigned int DoomController::getPlayerLastActionTic(unsigned int playerNumber){
+    unsigned int DoomController::getPlayerLastActionTic(unsigned int playerNumber) {
         return playerNumber < MAX_PLAYERS ? this->gameState->PLAYER_N_LAST_ACTION_TIC[playerNumber] : 0;
     }
 
-    unsigned int DoomController::getPlayerLastKillTic(unsigned int playerNumber){
+    unsigned int DoomController::getPlayerLastKillTic(unsigned int playerNumber) {
         return playerNumber < MAX_PLAYERS ? this->gameState->PLAYER_N_LAST_KILL_TIC[playerNumber] : 0;
     }
-
 
     /* Protected and private functions */
     /*----------------------------------------------------------------------------------------------------------------*/
 
     unsigned int DoomController::getSeed() {
-        #ifdef OS_WIN
-            const unsigned int pid = static_cast<unsigned int>(GetCurrentProcessId());
-        #else
-            const unsigned int pid = static_cast<unsigned int>(getpid());
-        #endif
-        
+#ifdef OS_WIN
+        const unsigned int pid = static_cast<unsigned int>(GetCurrentProcessId());
+#else
+        const unsigned int pid = static_cast<unsigned int>(getpid());
+#endif
+
         try {
             std::random_device rd;
-            return pid ^ static_cast<unsigned int>(rd()) ^ static_cast<unsigned int>(bc::high_resolution_clock::now().time_since_epoch().count());
+            return pid ^ static_cast<unsigned int>(rd()) ^
+                   static_cast<unsigned int>(bc::high_resolution_clock::now().time_since_epoch().count());
         } catch (...) {
             return pid ^ static_cast<unsigned int>(time(NULL));
         }
@@ -1189,7 +1179,7 @@ namespace vizdoom {
         }
     }
 
-    unsigned int DoomController::getNextDoomSeed(){
+    unsigned int DoomController::getNextDoomSeed() {
         br::uniform_int_distribution<unsigned int> mapSeedDist(0, UINT_MAX);
         return mapSeedDist(this->instanceRng);
     }
@@ -1210,18 +1200,12 @@ namespace vizdoom {
 
         Message msg = this->MQController->receive();
         switch (msg.code) {
-            case MSG_CODE_DOOM_DONE :
-                done = true;
-                break;
+            case MSG_CODE_DOOM_DONE: done = true; break;
 
-            case MSG_CODE_DOOM_CLOSE :
-            case MSG_CODE_DOOM_PROCESS_EXIT :
-                this->close();
-                throw ViZDoomUnexpectedExitException();
+            case MSG_CODE_DOOM_CLOSE:
+            case MSG_CODE_DOOM_PROCESS_EXIT: this->close(); throw ViZDoomUnexpectedExitException();
 
-            case MSG_CODE_DOOM_ERROR :
-                this->close();
-                throw ViZDoomErrorException(std::string(msg.command));
+            case MSG_CODE_DOOM_ERROR: this->close(); throw ViZDoomErrorException(std::string(msg.command));
 
             default:
                 this->close();
@@ -1247,7 +1231,8 @@ namespace vizdoom {
             } while (!done);
 
             this->doomWorking = false;
-        } else throw ViZDoomIsNotRunningException();
+        } else
+            throw ViZDoomIsNotRunningException();
     }
 
     void DoomController::waitForDoomMapStartTime() {
@@ -1264,18 +1249,21 @@ namespace vizdoom {
         this->doomArgs.clear();
 
         // exe
-        if (this->exePath.length() == 0){
+        if (this->exePath.length() == 0) {
             std::string workingExePath = "./vizdoom";
             std::string sharedExePath = getThisSharedObjectPath() + "/vizdoom";
 
-            #ifdef OS_WIN
-                workingExePath += ".exe";
-                sharedExePath += ".exe";
-            #endif
+#ifdef OS_WIN
+            workingExePath += ".exe";
+            sharedExePath += ".exe";
+#endif
 
-            if (fileExists(workingExePath)) this->exePath = workingExePath;
-            else if (fileExists(sharedExePath)) this->exePath = sharedExePath;
-            else throw FileDoesNotExistException(workingExePath + " | " + sharedExePath);
+            if (fileExists(workingExePath))
+                this->exePath = workingExePath;
+            else if (fileExists(sharedExePath))
+                this->exePath = sharedExePath;
+            else
+                throw FileDoesNotExistException(workingExePath + " | " + sharedExePath);
         }
 
         this->doomArgs.push_back(prepareExeFilePath(this->exePath));
@@ -1287,24 +1275,28 @@ namespace vizdoom {
             std::string sharedDoom2Path = getThisSharedObjectPath() + "/doom2.wad";
             std::string sharedFreedoom2Path = getThisSharedObjectPath() + "/freedoom2.wad";
 
-            if (fileExists(workingDoom2Path)) this->iwadPath = workingDoom2Path;
-            else if (fileExists(sharedDoom2Path)) this->iwadPath = sharedDoom2Path;
-            else if (fileExists(workingFreedoom2Path)) this->iwadPath = workingFreedoom2Path;
-            else if (fileExists(sharedFreedoom2Path)) this->iwadPath = sharedFreedoom2Path;
-            else throw FileDoesNotExistException(workingDoom2Path
-                                                 + " | " + workingFreedoom2Path
-                                                 + " | " + sharedDoom2Path
-                                                 + " | " + sharedFreedoom2Path);
-        }
-        else {
+            if (fileExists(workingDoom2Path))
+                this->iwadPath = workingDoom2Path;
+            else if (fileExists(sharedDoom2Path))
+                this->iwadPath = sharedDoom2Path;
+            else if (fileExists(workingFreedoom2Path))
+                this->iwadPath = workingFreedoom2Path;
+            else if (fileExists(sharedFreedoom2Path))
+                this->iwadPath = sharedFreedoom2Path;
+            else
+                throw FileDoesNotExistException(workingDoom2Path + " | " + workingFreedoom2Path + " | " +
+                                                sharedDoom2Path + " | " + sharedFreedoom2Path);
+        } else {
             if (!fileExists(this->iwadPath)) {
                 std::string iwadBaseName = bfs::path(this->iwadPath).filename().string();
                 std::string workingBaseIwadPath = "./" + iwadBaseName;
                 std::string sharedBaseIwadPath = getThisSharedObjectPath() + "/" + iwadBaseName;
 
-                if (fileExists(workingBaseIwadPath) || (!hasExtension(workingBaseIwadPath) && fileExists(workingBaseIwadPath + ".wad")))
+                if (fileExists(workingBaseIwadPath) ||
+                    (!hasExtension(workingBaseIwadPath) && fileExists(workingBaseIwadPath + ".wad")))
                     this->iwadPath = workingBaseIwadPath;
-                else if (fileExists(sharedBaseIwadPath) || (!hasExtension(sharedBaseIwadPath) && fileExists(sharedBaseIwadPath + ".wad")))
+                else if (fileExists(sharedBaseIwadPath) ||
+                         (!hasExtension(sharedBaseIwadPath) && fileExists(sharedBaseIwadPath + ".wad")))
                     this->iwadPath = sharedBaseIwadPath;
             }
         }
@@ -1320,13 +1312,17 @@ namespace vizdoom {
 
         // config
         this->doomArgs.push_back("-config");
-        if (this->configPath.length() != 0) this->doomArgs.push_back(prepareFilePathArg(this->configPath));
-        else this->doomArgs.push_back("_vizdoom.ini");
+        if (this->configPath.length() != 0)
+            this->doomArgs.push_back(prepareFilePathArg(this->configPath));
+        else
+            this->doomArgs.push_back("_vizdoom.ini");
 
         // map
         this->doomArgs.push_back("+map");
-        if (this->map.length() > 0) this->doomArgs.push_back(this->map);
-        else this->doomArgs.push_back("map01");
+        if (this->map.length() > 0)
+            this->doomArgs.push_back(this->map);
+        else
+            this->doomArgs.push_back("map01");
 
         // demo recording
         //if (this->demoPath.length() != 0){
@@ -1354,20 +1350,25 @@ namespace vizdoom {
         float ratio = static_cast<float>(this->screenWidth) / this->screenHeight;
 
         this->doomArgs.push_back("+vid_aspect");
-        if (ratio == 16.0f / 9.0f) this->doomArgs.push_back("1");
-        else if (ratio == 16.0f / 10.0f) this->doomArgs.push_back("2");
-        else if (ratio == 4.0f / 3.0f) this->doomArgs.push_back("3");
-        else if (ratio == 5.0f / 4.0f) this->doomArgs.push_back("4");
-        else this->doomArgs.push_back("0");
+        if (ratio == 16.0f / 9.0f)
+            this->doomArgs.push_back("1");
+        else if (ratio == 16.0f / 10.0f)
+            this->doomArgs.push_back("2");
+        else if (ratio == 4.0f / 3.0f)
+            this->doomArgs.push_back("3");
+        else if (ratio == 5.0f / 4.0f)
+            this->doomArgs.push_back("4");
+        else
+            this->doomArgs.push_back("0");
 
         // window mode
         this->doomArgs.push_back("+fullscreen");
         this->doomArgs.push_back("0");
 
-        #ifdef OS_WIN
-            // Output to stdout on Windows
-            this->doomArgs.push_back("-stdout");
-        #endif
+#ifdef OS_WIN
+        // Output to stdout on Windows
+        this->doomArgs.push_back("-stdout");
+#endif
 
         // vizdoom
         this->doomArgs.push_back("+viz_controlled");
@@ -1390,11 +1391,11 @@ namespace vizdoom {
             this->doomArgs.push_back("+use_mouse");
             this->doomArgs.push_back("1");
 
-            #ifdef OS_WIN
-                // Fix for problem with delta buttons' last values on Windows.
-                this->doomArgs.push_back("+in_mouse");
-                this->doomArgs.push_back("2");
-            #endif
+#ifdef OS_WIN
+            // Fix for problem with delta buttons' last values on Windows.
+            this->doomArgs.push_back("+in_mouse");
+            this->doomArgs.push_back("2");
+#endif
 
         } else {
             //disable mouse
@@ -1453,20 +1454,18 @@ namespace vizdoom {
         this->doomArgs.push_back("+viz_screen_format");
         this->doomArgs.push_back(b::lexical_cast<std::string>(this->screenFormat));
 
-
-        if (this->windowHidden){
+        if (this->windowHidden) {
             this->doomArgs.push_back("+viz_window_hidden");
             this->doomArgs.push_back("1");
 
-            #ifdef OS_POSIX
-                if (this->noXServer){
-                    this->doomArgs.push_back("+viz_noxserver");
-                    this->doomArgs.push_back("1");
-                }
-            #endif
-        }
-        else{
-            if(this->renderAll){
+#ifdef OS_POSIX
+            if (this->noXServer) {
+                this->doomArgs.push_back("+viz_noxserver");
+                this->doomArgs.push_back("1");
+            }
+#endif
+        } else {
+            if (this->renderAll) {
                 this->doomArgs.push_back("+viz_render_all");
                 this->doomArgs.push_back("1");
             }
@@ -1517,14 +1516,13 @@ namespace vizdoom {
     void DoomController::launchDoom() {
         try {
             bpr::child doomProcess = bpr::execute(bpri::set_args(this->doomArgs), bpri::inherit_env());
-            #ifdef OS_POSIX
-                this->doomProcessPid = doomProcess.pid;
-            #endif
+#ifdef OS_POSIX
+            this->doomProcessPid = doomProcess.pid;
+#endif
             bpr::wait_for_exit(doomProcess);
-        }
-        catch (...) {
+        } catch (...) {
             this->MQController->send(MSG_CODE_DOOM_ERROR, "Unexpected ViZDoom instance crash.");
         }
         this->MQController->send(MSG_CODE_DOOM_PROCESS_EXIT);
     }
-}
+} // namespace vizdoom

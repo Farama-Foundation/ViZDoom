@@ -29,18 +29,18 @@
 #include <fstream>
 #include <iostream>
 
-#if defined (OS_LINUX) || defined (OS_OSX)
-	#include <dlfcn.h>
-	const int objectMarker = 0;
+#if defined(OS_LINUX) || defined(OS_OSX)
+#include <dlfcn.h>
+const int objectMarker = 0;
 #elif defined(OS_WIN)
-    #include <Windows.h>
-    EXTERN_C IMAGE_DOS_HEADER __ImageBase;
+#include <Windows.h>
+EXTERN_C IMAGE_DOS_HEADER __ImageBase;
 #endif
 
 namespace vizdoom {
 
-    namespace b     = boost;
-    namespace bfs   = boost::filesystem;
+    namespace b = boost;
+    namespace bfs = boost::filesystem;
 
     std::string fileExtension(const std::string &filePath) {
         bfs::path path(filePath);
@@ -69,9 +69,7 @@ namespace vizdoom {
         return isGood;
     }
 
-    bool fileExistsAndCanBeRead(const std::string &filePath){
-        return fileExists(filePath) && ifstreamGood(filePath);
-    }
+    bool fileExistsAndCanBeRead(const std::string &filePath) { return fileExists(filePath) && ifstreamGood(filePath); }
 
     std::string relativePath(const std::string &relativePath, const std::string &basePath) {
         bfs::path outPath(basePath);
@@ -84,10 +82,13 @@ namespace vizdoom {
                 // /a/b/.. is not necessarily /a if b is a symbolic link
                 // /a/b/../.. is not /a/b/.. under most circumstances
                 // We can end up with ..s in our result because of symbolic links
-                if (boost::filesystem::is_symlink(normalizedPath) ||
-                    normalizedPath.filename() == ".." || normalizedPath.filename() == "") normalizedPath /= *i;
-                else normalizedPath = normalizedPath.parent_path();
-            } else if (*i != ".") normalizedPath /= *i;
+                if (boost::filesystem::is_symlink(normalizedPath) || normalizedPath.filename() == ".." ||
+                    normalizedPath.filename() == "")
+                    normalizedPath /= *i;
+                else
+                    normalizedPath = normalizedPath.parent_path();
+            } else if (*i != ".")
+                normalizedPath /= *i;
         }
 
         return normalizedPath.string();
@@ -125,9 +126,9 @@ namespace vizdoom {
     std::string prepareExeFilePath(std::string filePath) {
         filePath = prepareFilePathArg(filePath);
 
-        #ifdef OS_WIN
-            return checkFile(filePath, "exe");
-        #else
+#ifdef OS_WIN
+        return checkFile(filePath, "exe");
+#else
 
         return checkFile(filePath);
 #endif
@@ -144,24 +145,24 @@ namespace vizdoom {
     }
 
     std::string initializeThisSharedObjectPath() {
-        #if defined (OS_LINUX) || defined (OS_OSX)
-            Dl_info dlInfo;
-            dladdr(&objectMarker, &dlInfo);
-            std::string thisObjectPath = std::string(dlInfo.dli_fname);
-        #elif defined(OS_WIN)
-            char path[MAX_PATH];
-            HMODULE hm = NULL;
+#if defined(OS_LINUX) || defined(OS_OSX)
+        Dl_info dlInfo;
+        dladdr(&objectMarker, &dlInfo);
+        std::string thisObjectPath = std::string(dlInfo.dli_fname);
+#elif defined(OS_WIN)
+        char path[MAX_PATH];
+        HMODULE hm = NULL;
 
-            if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, 
-                (LPCSTR)&initializeThisSharedObjectPath, &hm)){
-                HMODULE hm = (HINSTANCE)&__ImageBase;
-            }
+        if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                (LPCSTR)&initializeThisSharedObjectPath, &hm)) {
+            HMODULE hm = (HINSTANCE)&__ImageBase;
+        }
 
-            GetModuleFileNameA(hm, path, sizeof(path));
-            std::string thisObjectPath = std::string(path);
-        #else
-			std::string thisObjectPath = ".";
-        #endif
+        GetModuleFileNameA(hm, path, sizeof(path));
+        std::string thisObjectPath = std::string(path);
+#else
+        std::string thisObjectPath = ".";
+#endif
 
         thisObjectPath = boost::filesystem::absolute(thisObjectPath).parent_path().generic_string();
         return thisObjectPath;
@@ -169,8 +170,6 @@ namespace vizdoom {
 
     std::string THIS_SHARED_OBJECT_PATH = initializeThisSharedObjectPath();
 
-    std::string getThisSharedObjectPath() {
-        return THIS_SHARED_OBJECT_PATH;
-    }
+    std::string getThisSharedObjectPath() { return THIS_SHARED_OBJECT_PATH; }
 
-}
+} // namespace vizdoom

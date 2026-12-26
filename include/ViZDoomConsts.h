@@ -24,7 +24,7 @@
 #ifndef VIZDOOM_CONSTS_H_
 #define VIZDOOM_CONSTS_H_
 
-namespace vizdoom{
+namespace vizdoom {
 
     const unsigned int SLOT_COUNT = 10;
     const unsigned int MAX_PLAYERS = 16;
@@ -42,7 +42,7 @@ namespace vizdoom{
 
     const int DEFAULT_SOUND_FREQ = 44100;
     const int DEFAULT_SAMPLES_TIC = DEFAULT_SOUND_FREQ / DEFAULT_TICRATE;
-    const int SOUND_NUM_CHANNELS = 2;  // it is stereo by default
+    const int SOUND_NUM_CHANNELS = 2; // it is stereo by default
 
-}
+} // namespace vizdoom
 #endif

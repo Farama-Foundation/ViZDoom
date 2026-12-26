@@ -6,16 +6,13 @@
 #include <chrono>
 #include <thread>
 
-void sleep(unsigned int time){
-    std::this_thread::sleep_for(std::chrono::milliseconds(time));
-}
+void sleep(unsigned int time) { std::this_thread::sleep_for(std::chrono::milliseconds(time)); }
 
 using namespace vizdoom;
 
 int main() try {
 
     std::cout << "\n\nSHAPING EXAMPLE\n\n";
-
 
     DoomGame game;
 
@@ -63,8 +60,9 @@ int main() try {
             double reward = game.makeAction(actions[chooseAction(rng)]);
 
             // Retrieve the shaping reward
-            int fixedShapingReward = game.getGameVariable(USER1);     // Get value of scripted variable
-            double shapingReward = doomFixedToDouble(fixedShapingReward);   // If value is in DoomFixed format project it to double
+            int fixedShapingReward = game.getGameVariable(USER1); // Get value of scripted variable
+            double shapingReward =
+                doomFixedToDouble(fixedShapingReward); // If value is in DoomFixed format project it to double
             shapingReward = shapingReward - lastTotalShapingReward;
             lastTotalShapingReward += shapingReward;
 
@@ -74,14 +72,12 @@ int main() try {
             std::cout << "Action shaping reward: " << shapingReward << "\n";
             std::cout << "=====================\n";
 
-            if(sleepTime) sleep(sleepTime);
-
+            if (sleepTime) sleep(sleepTime);
         }
 
         std::cout << "Episode finished.\n";
         std::cout << "Total reward: " << game.getTotalReward() << "\n";
         std::cout << "************************\n";
-
     }
 
     // It will be done automatically in destructor but after close You can init it again with different settings.

@@ -29,32 +29,32 @@
 
 #include "doomdef.h"
 
-#define VIZ_TIME                    ((unsigned int)level.starttime + (unsigned int)level.maptime)
+#define VIZ_TIME ((unsigned int)level.starttime + (unsigned int)level.maptime)
 
-#define VIZ_PLAYER_NUM              consoleplayer
-#define VIZ_PLAYER                  players[consoleplayer]
-#define VIZ_MAX_PLAYERS             MAXPLAYERS // 16
-#define VIZ_MAX_PLAYER_NAME_LEN     (MAXPLAYERNAME + 1) // (127 + 1 = 128, old: 15 + 1 = 16)
-#define VIZ_MAX_NAME_LEN            VIZ_MAX_PLAYER_NAME_LEN
+#define VIZ_PLAYER_NUM consoleplayer
+#define VIZ_PLAYER players[consoleplayer]
+#define VIZ_MAX_PLAYERS MAXPLAYERS                  // 16
+#define VIZ_MAX_PLAYER_NAME_LEN (MAXPLAYERNAME + 1) // (127 + 1 = 128, old: 15 + 1 = 16)
+#define VIZ_MAX_NAME_LEN VIZ_MAX_PLAYER_NAME_LEN
 
-#define VIZ_FUNC                    BOOST_CURRENT_FUNCTION
+#define VIZ_FUNC BOOST_CURRENT_FUNCTION
 
-#define VIZ_MAX_ERROR_TEXT_LEN      128
-#define VIZ_MAX_DEBUG_TEXT_LEN      1024
+#define VIZ_MAX_ERROR_TEXT_LEN 128
+#define VIZ_MAX_DEBUG_TEXT_LEN 1024
 
-#define VIZ_MAX_LABELS              256
-#define VIZ_MAX_OBJECTS             4096
-#define VIZ_MAX_SECTORS             2048
-#define VIZ_MAX_LINES               16384
-#define VIZ_MAX_SECTOR_LINES        1024
+#define VIZ_MAX_LABELS 256
+#define VIZ_MAX_OBJECTS 4096
+#define VIZ_MAX_SECTORS 2048
+#define VIZ_MAX_LINES 16384
+#define VIZ_MAX_SECTOR_LINES 1024
 #define VIZ_MAX_NOTIFICATIONS_CHARS 32768
 
 #ifdef __linux__
-    #define VIZ_OS_LINUX
+#define VIZ_OS_LINUX
 #elif _WIN32
-    #define VIZ_OS_WIN
+#define VIZ_OS_WIN
 #elif __APPLE__
-    #define VIZ_OS_OSX
+#define VIZ_OS_OSX
 #endif
 
 #endif

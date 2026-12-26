@@ -35,18 +35,16 @@ using namespace vizdoom;
 
 /* C++ code to expose DoomGame library via Python */
 
-
 /* Overloaded functions */
 /*--------------------------------------------------------------------------------------------------------------------*/
 
 double (*doomFixedToDouble_int)(int) = &doomFixedToDouble;
 double (*doomFixedToDouble_double)(double) = &doomFixedToDouble;
 
-
 /* Module definition */
 /*--------------------------------------------------------------------------------------------------------------------*/
 
-PYBIND11_MODULE(vizdoom, vz){
+PYBIND11_MODULE(vizdoom, vz) {
 
     vz.doc() = "ViZDoom Python module.";
     vz.attr("__version__") = pyb::str(VIZDOOM_LIB_VERSION_STR);
@@ -54,7 +52,7 @@ PYBIND11_MODULE(vizdoom, vz){
     /* Exceptions */
     /*----------------------------------------------------------------------------------------------------------------*/
 
-    #define EXCEPTION_TO_PYT(n) pyb::register_exception< n >(vz , #n);
+#define EXCEPTION_TO_PYT(n) pyb::register_exception<n>(vz, #n);
     /* register_exception< ExceptionName >(vz, "ExceptionName"); */
 
     EXCEPTION_TO_PYT(FileDoesNotExistException)
@@ -69,29 +67,28 @@ PYBIND11_MODULE(vizdoom, vz){
     /*----------------------------------------------------------------------------------------------------------------*/
     // Keep the leading dot at each .def or .value call so clang-format can indent the binding chains.
 
-    #define CONST_2_PYT(c) vz.attr( #c ) = c
+#define CONST_2_PYT(c) vz.attr(#c) = c
     /* vz.attr("CONST") = CONST */
 
-    #define ENUM_VAL_2_PYT(v) value( #v , v )
+#define ENUM_VAL_2_PYT(v) value(#v, v)
     /* .value("VALUE", VALUE) */
 
-    #define ENUM_CLASS_VAL_2_PYT(c, v) value( #v , c::v )
+#define ENUM_CLASS_VAL_2_PYT(c, v) value(#v, c::v)
     /* .value("VALUE", class::VALUE) */
 
-    #define FUNC_2_PYT(n, f) vz.def( n , f , pyb::doc(docstrings::f) )
+#define FUNC_2_PYT(n, f) vz.def(n, f, pyb::doc(docstrings::f))
     /* vz.def("name", function, docstrings::function) */
 
-    #define FUNC_2_PYT_WITH_ARGS(n, f, ...) vz.def( n , f , pyb::doc(docstrings::f) , __VA_ARGS__ )
-    /* vz.def("name", function, docstrings::function, args) */
+#define FUNC_2_PYT_WITH_ARGS(n, f, ...) vz.def(n, f, pyb::doc(docstrings::f), __VA_ARGS__)
+/* vz.def("name", function, docstrings::function, args) */
 
-    // A pointer to a member requires &Class::method without parentheses around the qualified name.
-    // NOLINTNEXTLINE(bugprone-macro-parentheses)
-    #define CLASS_FUNC_2_PYT(n, cf) def( n , &cf , pyb::doc(docstrings::cf) )
+// A pointer to a member requires &Class::method without parentheses around the qualified name.
+// NOLINTNEXTLINE(bugprone-macro-parentheses)
+#define CLASS_FUNC_2_PYT(n, cf) def(n, &cf, pyb::doc(docstrings::cf))
     /* .def("name", &class::function, docstrings::class::function) */
 
-    #define CLASS_FUNC_2_PYT_WITH_ARGS(n, cf, ...) def( n , &cf , pyb::doc(docstrings::cf) , __VA_ARGS__ )
+#define CLASS_FUNC_2_PYT_WITH_ARGS(n, cf, ...) def(n, &cf, pyb::doc(docstrings::cf), __VA_ARGS__)
     /* .def("name", &class::function, docstrings::class::function, args) */
-
 
     /* Consts */
     /*----------------------------------------------------------------------------------------------------------------*/
@@ -108,7 +105,6 @@ PYBIND11_MODULE(vizdoom, vz){
     CONST_2_PYT(BINARY_BUTTON_COUNT);
     CONST_2_PYT(DELTA_BUTTON_COUNT);
     CONST_2_PYT(BUTTON_COUNT);
-
 
     /* Enums */
     /*----------------------------------------------------------------------------------------------------------------*/
@@ -378,55 +374,25 @@ PYBIND11_MODULE(vizdoom, vz){
         .ENUM_VAL_2_PYT(SR_44100)
         .export_values();
 
-
     /* Structs */
     /*----------------------------------------------------------------------------------------------------------------*/
 
     pyb::class_<Label>(vz, "Label", docstrings::Label)
         .def(pyb::pickle(
-            [](const Label& o) { // dump
-                return pyb::make_tuple(
-                    o.value, 
-                    o.x, 
-                    o.y, 
-                    o.width, 
-                    o.height,
-                    o.objectId,
-                    o.objectPositionX, 
-                    o.objectPositionY, 
-                    o.objectPositionZ,
-                    o.objectAngle,
-                    o.objectPitch,
-                    o.objectRoll,
-                    o.objectVelocityX,
-                    o.objectVelocityY,
-                    o.objectVelocityZ,
-                    o.objectName,
-                    o.objectCategory
-                );
+            [](const Label &o) { // dump
+                return pyb::make_tuple(o.value, o.x, o.y, o.width, o.height, o.objectId, o.objectPositionX,
+                                       o.objectPositionY, o.objectPositionZ, o.objectAngle, o.objectPitch, o.objectRoll,
+                                       o.objectVelocityX, o.objectVelocityY, o.objectVelocityZ, o.objectName,
+                                       o.objectCategory);
             },
             [](const pyb::tuple &t) { // load
-                return Label{
-                    t[0].cast<uint8_t>(), 
-                    t[1].cast<unsigned int>(),
-                    t[2].cast<unsigned int>(), 
-                    t[3].cast<unsigned int>(), 
-                    t[4].cast<unsigned int>(), 
-                    t[5].cast<unsigned int>(),
-                    t[6].cast<double>(),
-                    t[7].cast<double>(),
-                    t[8].cast<double>(),
-                    t[9].cast<double>(),
-                    t[10].cast<double>(),
-                    t[11].cast<double>(),
-                    t[12].cast<double>(),
-                    t[13].cast<double>(),
-                    t[14].cast<double>(),
-                    t[15].cast<std::string>(),
-                    t[16].cast<std::string>()
-                };
-            })
-        )
+                return Label{t[0].cast<uint8_t>(),      t[1].cast<unsigned int>(), t[2].cast<unsigned int>(),
+                             t[3].cast<unsigned int>(), t[4].cast<unsigned int>(), t[5].cast<unsigned int>(),
+                             t[6].cast<double>(),       t[7].cast<double>(),       t[8].cast<double>(),
+                             t[9].cast<double>(),       t[10].cast<double>(),      t[11].cast<double>(),
+                             t[12].cast<double>(),      t[13].cast<double>(),      t[14].cast<double>(),
+                             t[15].cast<std::string>(), t[16].cast<std::string>()};
+            }))
         .def_readonly("value", &Label::value)
         .def_readonly("x", &Label::x)
         .def_readonly("y", &Label::y)
@@ -446,42 +412,18 @@ PYBIND11_MODULE(vizdoom, vz){
         .def_readonly("object_category", &Label::objectCategory);
 
     pyb::class_<Object>(vz, "Object", docstrings::Object)
-            .def(pyb::pickle(
-            [](const Object& o) { // dump
-                return pyb::make_tuple(
-                    o.id,
-                    o.sectorId,
-                    o.positionX, 
-                    o.positionY, 
-                    o.positionZ,
-                    o.angle,
-                    o.pitch,
-                    o.roll,
-                    o.velocityX,
-                    o.velocityY,
-                    o.velocityZ,
-                    o.name,
-                    o.category
-                );
+        .def(pyb::pickle(
+            [](const Object &o) { // dump
+                return pyb::make_tuple(o.id, o.sectorId, o.positionX, o.positionY, o.positionZ, o.angle, o.pitch,
+                                       o.roll, o.velocityX, o.velocityY, o.velocityZ, o.name, o.category);
             },
             [](const pyb::tuple &t) { // load
-                return Object{
-                    t[0].cast<unsigned int>(), 
-                    t[1].cast<int>(),
-                    t[2].cast<double>(),
-                    t[3].cast<double>(),
-                    t[4].cast<double>(),
-                    t[5].cast<double>(),
-                    t[6].cast<double>(),
-                    t[7].cast<double>(),
-                    t[8].cast<double>(),
-                    t[9].cast<double>(),
-                    t[10].cast<double>(),
-                    t[11].cast<std::string>(),
-                    t[12].cast<std::string>()
-                };
-            })
-        )
+                return Object{t[0].cast<unsigned int>(), t[1].cast<int>(),     t[2].cast<double>(),
+                              t[3].cast<double>(),       t[4].cast<double>(),  t[5].cast<double>(),
+                              t[6].cast<double>(),       t[7].cast<double>(),  t[8].cast<double>(),
+                              t[9].cast<double>(),       t[10].cast<double>(), t[11].cast<std::string>(),
+                              t[12].cast<std::string>()};
+            }))
         .def_readonly("id", &Object::id)
         .def_readonly("sector_id", &Object::sectorId)
         .def_readonly("position_x", &Object::positionX)
@@ -498,25 +440,13 @@ PYBIND11_MODULE(vizdoom, vz){
 
     pyb::class_<Line>(vz, "Line", docstrings::Line)
         .def(pyb::pickle(
-            [](const Line& o) { // dump
-                return pyb::make_tuple(
-                    o.x1, 
-                    o.y1, 
-                    o.x2,
-                    o.y2,
-                    o.isBlocking
-                );
+            [](const Line &o) { // dump
+                return pyb::make_tuple(o.x1, o.y1, o.x2, o.y2, o.isBlocking);
             },
             [](const pyb::tuple &t) { // load
-                return Line{
-                    t[0].cast<double>(), 
-                    t[1].cast<double>(),
-                    t[2].cast<double>(),
-                    t[3].cast<double>(),
-                    t[4].cast<bool>()
-                };
-            })
-        )
+                return Line{t[0].cast<double>(), t[1].cast<double>(), t[2].cast<double>(), t[3].cast<double>(),
+                            t[4].cast<bool>()};
+            }))
         .def_readonly("x1", &Line::x1)
         .def_readonly("y1", &Line::y1)
         .def_readonly("x2", &Line::x2)
@@ -525,23 +455,13 @@ PYBIND11_MODULE(vizdoom, vz){
 
     pyb::class_<SectorPython>(vz, "Sector", docstrings::Sector)
         .def(pyb::pickle(
-            [](const SectorPython& o) { // dump
-                return pyb::make_tuple(
-                    o.id,
-                    o.floorHeight, 
-                    o.ceilingHeight, 
-                    o.lines
-                );
+            [](const SectorPython &o) { // dump
+                return pyb::make_tuple(o.id, o.floorHeight, o.ceilingHeight, o.lines);
             },
             [](const pyb::tuple &t) { // load
-                return SectorPython{
-                    t[0].cast<unsigned int>(),
-                    t[1].cast<double>(),
-                    t[2].cast<double>(),
-                    t[3].cast<pyb::list>()
-                };
-            })
-        )
+                return SectorPython{t[0].cast<unsigned int>(), t[1].cast<double>(), t[2].cast<double>(),
+                                    t[3].cast<pyb::list>()};
+            }))
         .def_readonly("id", &SectorPython::id)
         .def_readonly("floor_height", &SectorPython::floorHeight)
         .def_readonly("ceiling_height", &SectorPython::ceilingHeight)
@@ -549,39 +469,17 @@ PYBIND11_MODULE(vizdoom, vz){
 
     pyb::class_<GameStatePython>(vz, "GameState", docstrings::GameState)
         .def(pyb::pickle(
-            [](const GameStatePython& o) { // dump
-                return pyb::make_tuple(
-                    o.number, 
-                    o.tic, 
-                    o.gameVariables, 
-                    o.screenBuffer, 
-                    o.depthBuffer,
-                    o.labelsBuffer,
-                    o.automapBuffer, 
-                    o.audioBuffer, 
-                    o.labels,
-                    o.objects,
-                    o.sectors,
-                    o.notificationsBuffer
-                );
+            [](const GameStatePython &o) { // dump
+                return pyb::make_tuple(o.number, o.tic, o.gameVariables, o.screenBuffer, o.depthBuffer, o.labelsBuffer,
+                                       o.automapBuffer, o.audioBuffer, o.labels, o.objects, o.sectors,
+                                       o.notificationsBuffer);
             },
             [](const pyb::tuple &t) { // load
-                return GameStatePython{
-                    t[0].cast<unsigned int>(), 
-                    t[1].cast<unsigned int>(),
-                    t[2].cast<pyb::object>(), 
-                    t[3].cast<pyb::object>(), 
-                    t[4].cast<pyb::object>(), 
-                    t[5].cast<pyb::object>(),
-                    t[6].cast<pyb::object>(),
-                    t[7].cast<pyb::object>(),
-                    t[8].cast<pyb::object>(),
-                    t[9].cast<pyb::object>(),
-                    t[10].cast<pyb::object>(),
-                    t[11].cast<pyb::object>()
-                };
-            })
-        )
+                return GameStatePython{t[0].cast<unsigned int>(), t[1].cast<unsigned int>(), t[2].cast<pyb::object>(),
+                                       t[3].cast<pyb::object>(),  t[4].cast<pyb::object>(),  t[5].cast<pyb::object>(),
+                                       t[6].cast<pyb::object>(),  t[7].cast<pyb::object>(),  t[8].cast<pyb::object>(),
+                                       t[9].cast<pyb::object>(),  t[10].cast<pyb::object>(), t[11].cast<pyb::object>()};
+            }))
         .def_readonly("number", &GameStatePython::number)
         .def_readonly("tic", &GameStatePython::tic)
         .def_readonly("game_variables", &GameStatePython::gameVariables)
@@ -596,36 +494,19 @@ PYBIND11_MODULE(vizdoom, vz){
         .def_readonly("objects", &GameStatePython::objects)
         .def_readonly("sectors", &GameStatePython::sectors)
 
-        .def_readonly("notifications_buffer", &GameStatePython::notificationsBuffer)
-        ;
+        .def_readonly("notifications_buffer", &GameStatePython::notificationsBuffer);
 
     pyb::class_<ServerStatePython>(vz, "ServerState", docstrings::ServerState)
-            .def(pyb::pickle(
-            [](const ServerStatePython& o) { // dump
-                return pyb::make_tuple(
-                    o.tic, 
-                    o.playerCount, 
-                    o.playersInGame, 
-                    o.playersNames,
-                    o.playersFrags,
-                    o.playersAfk, 
-                    o.playersLastActionTic, 
-                    o.playersLastKillTic
-                );
+        .def(pyb::pickle(
+            [](const ServerStatePython &o) { // dump
+                return pyb::make_tuple(o.tic, o.playerCount, o.playersInGame, o.playersNames, o.playersFrags,
+                                       o.playersAfk, o.playersLastActionTic, o.playersLastKillTic);
             },
             [](const pyb::tuple &t) { // load
-                return ServerStatePython{
-                    t[0].cast<unsigned int>(), 
-                    t[1].cast<unsigned int>(),
-                    t[2].cast<pyb::list>(), 
-                    t[3].cast<pyb::list>(), 
-                    t[4].cast<pyb::list>(), 
-                    t[5].cast<pyb::list>(),
-                    t[6].cast<pyb::list>(),
-                    t[7].cast<pyb::list>()
-                };
-            })
-        )
+                return ServerStatePython{t[0].cast<unsigned int>(), t[1].cast<unsigned int>(), t[2].cast<pyb::list>(),
+                                         t[3].cast<pyb::list>(),    t[4].cast<pyb::list>(),    t[5].cast<pyb::list>(),
+                                         t[6].cast<pyb::list>(),    t[7].cast<pyb::list>()};
+            }))
         .def_readonly("tic", &ServerStatePython::tic)
         .def_readonly("player_count", &ServerStatePython::playerCount)
         .def_readonly("players_in_game", &ServerStatePython::playersInGame)
@@ -634,7 +515,6 @@ PYBIND11_MODULE(vizdoom, vz){
         .def_readonly("players_afk", &ServerStatePython::playersAfk)
         .def_readonly("players_last_action_tic", &ServerStatePython::playersLastActionTic)
         .def_readonly("players_last_kill_tic", &ServerStatePython::playersLastKillTic);
-
 
     /* DoomGame */
     /*----------------------------------------------------------------------------------------------------------------*/
@@ -651,7 +531,8 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT("is_recording_episode", DoomGamePython::isRecordingEpisode)
         .CLASS_FUNC_2_PYT("is_replaying_episode", DoomGamePython::isReplayingEpisode)
         .CLASS_FUNC_2_PYT_WITH_ARGS("new_episode", DoomGamePython::newEpisode, pyb::arg("recording_file_path") = "")
-        .CLASS_FUNC_2_PYT_WITH_ARGS("replay_episode", DoomGamePython::replayEpisode, pyb::arg("file_path"), pyb::arg("player") = 0)
+        .CLASS_FUNC_2_PYT_WITH_ARGS("replay_episode", DoomGamePython::replayEpisode, pyb::arg("file_path"),
+                                    pyb::arg("player") = 0)
         .CLASS_FUNC_2_PYT("is_episode_finished", DoomGamePython::isEpisodeFinished)
         .CLASS_FUNC_2_PYT("is_episode_timeout_reached", DoomGamePython::isEpisodeTimeoutReached)
         .CLASS_FUNC_2_PYT("is_new_episode", DoomGamePython::isNewEpisode)
@@ -659,12 +540,15 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT("respawn_player", DoomGamePython::respawnPlayer)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_action", DoomGamePython::setAction, pyb::arg("action"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("make_action", DoomGamePython::makeAction, pyb::arg("action"), pyb::arg("tics") = 1)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("advance_action", DoomGamePython::advanceAction, pyb::arg("tics") = 1, pyb::arg("update_state") = true)
+        .CLASS_FUNC_2_PYT_WITH_ARGS("advance_action", DoomGamePython::advanceAction, pyb::arg("tics") = 1,
+                                    pyb::arg("update_state") = true)
         .CLASS_FUNC_2_PYT_WITH_ARGS("save", DoomGamePython::save, pyb::arg("file_path"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("load", DoomGamePython::load, pyb::arg("file_path"))
 
-        .def("get_state", &DoomGamePython::getState, pyb::return_value_policy::take_ownership, docstrings::DoomGamePython::getState)
-        .def("get_server_state", &DoomGamePython::getServerState, pyb::return_value_policy::take_ownership, docstrings::DoomGamePython::getServerState)
+        .def("get_state", &DoomGamePython::getState, pyb::return_value_policy::take_ownership,
+             docstrings::DoomGamePython::getState)
+        .def("get_server_state", &DoomGamePython::getServerState, pyb::return_value_policy::take_ownership,
+             docstrings::DoomGamePython::getServerState)
 
         .CLASS_FUNC_2_PYT_WITH_ARGS("get_game_variable", DoomGamePython::getGameVariable, pyb::arg("variable"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("get_button", DoomGamePython::getButton, pyb::arg("button"))
@@ -677,8 +561,9 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT("get_death_reward", DoomGamePython::getDeathReward)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_death_reward", DoomGamePython::setDeathReward, pyb::arg("death_reward"))
         .CLASS_FUNC_2_PYT("get_map_exit_reward", DoomGamePython::getMapExitReward)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_map_exit_reward", DoomGamePython::setMapExitReward, pyb::arg("map_exit_reward"))
-        
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_map_exit_reward", DoomGamePython::setMapExitReward,
+                                    pyb::arg("map_exit_reward"))
+
         .CLASS_FUNC_2_PYT("get_kill_reward", DoomGamePython::getKillReward)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_kill_reward", DoomGamePython::setKillReward, pyb::arg("kill_reward"))
         .CLASS_FUNC_2_PYT("get_secret_reward", DoomGamePython::getSecretReward)
@@ -690,15 +575,20 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT("get_hit_reward", DoomGamePython::getHitReward)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_hit_reward", DoomGamePython::setHitReward, pyb::arg("hit_reward"))
         .CLASS_FUNC_2_PYT("get_hit_taken_reward", DoomGamePython::getHitTakenReward)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_hit_taken_reward", DoomGamePython::setHitTakenReward, pyb::arg("hit_taken_reward"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_hit_taken_reward", DoomGamePython::setHitTakenReward,
+                                    pyb::arg("hit_taken_reward"))
         .CLASS_FUNC_2_PYT("get_hit_taken_penalty", DoomGamePython::getHitTakenPenalty)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_hit_taken_penalty", DoomGamePython::setHitTakenPenalty, pyb::arg("hit_taken_penalty"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_hit_taken_penalty", DoomGamePython::setHitTakenPenalty,
+                                    pyb::arg("hit_taken_penalty"))
         .CLASS_FUNC_2_PYT("get_damage_made_reward", DoomGamePython::getDamageMadeReward)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_damage_made_reward", DoomGamePython::setDamageMadeReward, pyb::arg("damage_made_reward"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_damage_made_reward", DoomGamePython::setDamageMadeReward,
+                                    pyb::arg("damage_made_reward"))
         .CLASS_FUNC_2_PYT("get_damage_taken_reward", DoomGamePython::getDamageTakenReward)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_damage_taken_reward", DoomGamePython::setDamageTakenReward, pyb::arg("damage_taken_reward"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_damage_taken_reward", DoomGamePython::setDamageTakenReward,
+                                    pyb::arg("damage_taken_reward"))
         .CLASS_FUNC_2_PYT("get_damage_taken_penalty", DoomGamePython::getDamageTakenPenalty)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_damage_taken_penalty", DoomGamePython::setDamageTakenPenalty, pyb::arg("damage_taken_penalty"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_damage_taken_penalty", DoomGamePython::setDamageTakenPenalty,
+                                    pyb::arg("damage_taken_penalty"))
         .CLASS_FUNC_2_PYT("get_health_reward", DoomGamePython::getHealthReward)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_health_reward", DoomGamePython::setHealthReward, pyb::arg("health_reward"))
         .CLASS_FUNC_2_PYT("get_armor_reward", DoomGamePython::getArmorReward)
@@ -710,17 +600,21 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT("get_last_action", DoomGamePython::getLastAction)
 
         .CLASS_FUNC_2_PYT("get_available_game_variables", DoomGamePython::getAvailableGameVariables)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_available_game_variables", DoomGamePython::setAvailableGameVariables, pyb::arg("variables"))
-        .CLASS_FUNC_2_PYT_WITH_ARGS("add_available_game_variable", DoomGamePython::addAvailableGameVariable, pyb::arg("variable"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_available_game_variables", DoomGamePython::setAvailableGameVariables,
+                                    pyb::arg("variables"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("add_available_game_variable", DoomGamePython::addAvailableGameVariable,
+                                    pyb::arg("variable"))
         .CLASS_FUNC_2_PYT("clear_available_game_variables", DoomGamePython::clearAvailableGameVariables)
         .CLASS_FUNC_2_PYT("get_available_game_variables_size", DoomGamePython::getAvailableGameVariablesSize)
 
         .CLASS_FUNC_2_PYT("get_available_buttons", DoomGamePython::getAvailableButtons)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_available_buttons", DoomGamePython::setAvailableButtons, pyb::arg("buttons"))
-        .CLASS_FUNC_2_PYT_WITH_ARGS("add_available_button", DoomGamePython::addAvailableButton, pyb::arg("button"), pyb::arg("max_value") = -1)
+        .CLASS_FUNC_2_PYT_WITH_ARGS("add_available_button", DoomGamePython::addAvailableButton, pyb::arg("button"),
+                                    pyb::arg("max_value") = -1)
         .CLASS_FUNC_2_PYT("clear_available_buttons", DoomGamePython::clearAvailableButtons)
         .CLASS_FUNC_2_PYT("get_available_buttons_size", DoomGamePython::getAvailableButtonsSize)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_button_max_value", DoomGamePython::setButtonMaxValue, pyb::arg("button"), pyb::arg("max_value"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_button_max_value", DoomGamePython::setButtonMaxValue, pyb::arg("button"),
+                                    pyb::arg("max_value"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("get_button_max_value", DoomGamePython::getButtonMaxValue, pyb::arg("button"))
 
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_game_args", DoomGamePython::setGameArgs, pyb::arg("args"))
@@ -735,13 +629,14 @@ PYBIND11_MODULE(vizdoom, vz){
 
         .CLASS_FUNC_2_PYT("get_ticrate", DoomGamePython::getTicrate)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_ticrate", DoomGamePython::setTicrate, pyb::arg("ticrate"))
-        
+
         .CLASS_FUNC_2_PYT("get_vizdoom_path", DoomGamePython::getViZDoomPath)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_vizdoom_path", DoomGamePython::setViZDoomPath, pyb::arg("file_path"))
         .CLASS_FUNC_2_PYT("get_doom_game_path", DoomGamePython::getDoomGamePath)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_doom_game_path", DoomGamePython::setDoomGamePath, pyb::arg("file_path"))
         .CLASS_FUNC_2_PYT("get_doom_scenario_path", DoomGamePython::getDoomScenarioPath)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_doom_scenario_path", DoomGamePython::setDoomScenarioPath, pyb::arg("file_path"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_doom_scenario_path", DoomGamePython::setDoomScenarioPath,
+                                    pyb::arg("file_path"))
         .CLASS_FUNC_2_PYT("get_doom_map", DoomGamePython::getDoomMap)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_doom_map", DoomGamePython::setDoomMap, pyb::arg("map"))
         .CLASS_FUNC_2_PYT("get_doom_skill", DoomGamePython::getDoomSkill)
@@ -753,7 +648,8 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_seed", DoomGamePython::setSeed, pyb::arg("seed"))
 
         .CLASS_FUNC_2_PYT("get_episode_start_time", DoomGamePython::getEpisodeStartTime)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_episode_start_time", DoomGamePython::setEpisodeStartTime, pyb::arg("start_time"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_episode_start_time", DoomGamePython::setEpisodeStartTime,
+                                    pyb::arg("start_time"))
         .CLASS_FUNC_2_PYT("get_episode_timeout", DoomGamePython::getEpisodeTimeout)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_episode_timeout", DoomGamePython::setEpisodeTimeout, pyb::arg("timeout"))
         .CLASS_FUNC_2_PYT("get_episode_time", DoomGamePython::getEpisodeTime)
@@ -762,34 +658,46 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_sound_enabled", DoomGamePython::setSoundEnabled, pyb::arg("sound"))
 
         .CLASS_FUNC_2_PYT("is_audio_buffer_enabled", DoomGamePython::isAudioBufferEnabled)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_audio_buffer_enabled", DoomGamePython::setAudioBufferEnabled, pyb::arg("audio_buffer"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_audio_buffer_enabled", DoomGamePython::setAudioBufferEnabled,
+                                    pyb::arg("audio_buffer"))
         .CLASS_FUNC_2_PYT("get_audio_sampling_rate", DoomGamePython::getAudioSamplingRate)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_audio_sampling_rate", DoomGamePython::setAudioSamplingRate, pyb::arg("sampling_rate"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_audio_sampling_rate", DoomGamePython::setAudioSamplingRate,
+                                    pyb::arg("sampling_rate"))
         .CLASS_FUNC_2_PYT("get_audio_buffer_size", DoomGamePython::getAudioBufferSize)
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_audio_buffer_size", DoomGamePython::setAudioBufferSize, pyb::arg("tics"))
-        
-        .CLASS_FUNC_2_PYT("is_notifications_buffer_enabled", DoomGamePython::isNotificationsBufferEnabled)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_notifications_buffer_enabled", DoomGamePython::setNotificationsBufferEnabled, pyb::arg("notifications_buffer"))
-        .CLASS_FUNC_2_PYT("get_notifications_buffer_size", DoomGamePython::getNotificationsBufferSize)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_notifications_buffer_size", DoomGamePython::setNotificationsBufferSize, pyb::arg("tics"))
 
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_screen_resolution", DoomGamePython::setScreenResolution, pyb::arg("resolution"))
+        .CLASS_FUNC_2_PYT("is_notifications_buffer_enabled", DoomGamePython::isNotificationsBufferEnabled)
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_notifications_buffer_enabled", DoomGamePython::setNotificationsBufferEnabled,
+                                    pyb::arg("notifications_buffer"))
+        .CLASS_FUNC_2_PYT("get_notifications_buffer_size", DoomGamePython::getNotificationsBufferSize)
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_notifications_buffer_size", DoomGamePython::setNotificationsBufferSize,
+                                    pyb::arg("tics"))
+
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_screen_resolution", DoomGamePython::setScreenResolution,
+                                    pyb::arg("resolution"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_screen_format", DoomGamePython::setScreenFormat, pyb::arg("format"))
 
         .CLASS_FUNC_2_PYT("is_depth_buffer_enabled", DoomGamePython::isDepthBufferEnabled)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_depth_buffer_enabled", DoomGamePython::setDepthBufferEnabled, pyb::arg("depth_buffer"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_depth_buffer_enabled", DoomGamePython::setDepthBufferEnabled,
+                                    pyb::arg("depth_buffer"))
         .CLASS_FUNC_2_PYT("is_labels_buffer_enabled", DoomGamePython::isLabelsBufferEnabled)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_labels_buffer_enabled", DoomGamePython::setLabelsBufferEnabled, pyb::arg("labels_buffer"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_labels_buffer_enabled", DoomGamePython::setLabelsBufferEnabled,
+                                    pyb::arg("labels_buffer"))
         .CLASS_FUNC_2_PYT("is_automap_buffer_enabled", DoomGamePython::isAutomapBufferEnabled)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_buffer_enabled", DoomGamePython::setAutomapBufferEnabled, pyb::arg("automap_buffer"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_buffer_enabled", DoomGamePython::setAutomapBufferEnabled,
+                                    pyb::arg("automap_buffer"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_mode", DoomGamePython::setAutomapMode, pyb::arg("mode"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_rotate", DoomGamePython::setAutomapRotate, pyb::arg("rotate"))
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_render_textures", DoomGamePython::setAutomapRenderTextures, pyb::arg("textures"))
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_render_objects_as_sprites", DoomGamePython::setAutomapRenderObjectsAsSprites, pyb::arg("sprites"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_render_textures", DoomGamePython::setAutomapRenderTextures,
+                                    pyb::arg("textures"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_automap_render_objects_as_sprites",
+                                    DoomGamePython::setAutomapRenderObjectsAsSprites, pyb::arg("sprites"))
         .CLASS_FUNC_2_PYT("is_objects_info_enabled", DoomGamePython::isObjectsInfoEnabled)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_objects_info_enabled", DoomGamePython::setObjectsInfoEnabled, pyb::arg("objects_info"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_objects_info_enabled", DoomGamePython::setObjectsInfoEnabled,
+                                    pyb::arg("objects_info"))
         .CLASS_FUNC_2_PYT("is_sectors_info_enabled", DoomGamePython::isSectorsInfoEnabled)
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_sectors_info_enabled", DoomGamePython::setSectorsInfoEnabled, pyb::arg("sectors_info"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_sectors_info_enabled", DoomGamePython::setSectorsInfoEnabled,
+                                    pyb::arg("sectors_info"))
 
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_hud", DoomGamePython::setRenderHud, pyb::arg("hud"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_minimal_hud", DoomGamePython::setRenderMinimalHud, pyb::arg("min_hud"))
@@ -797,10 +705,12 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_crosshair", DoomGamePython::setRenderCrosshair, pyb::arg("crosshair"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_decals", DoomGamePython::setRenderDecals, pyb::arg("decals"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_particles", DoomGamePython::setRenderParticles, pyb::arg("particles"))
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_effects_sprites", DoomGamePython::setRenderEffectsSprites, pyb::arg("sprites"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_effects_sprites", DoomGamePython::setRenderEffectsSprites,
+                                    pyb::arg("sprites"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_messages", DoomGamePython::setRenderMessages, pyb::arg("messages"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_corpses", DoomGamePython::setRenderCorpses, pyb::arg("bodies"))
-        .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_screen_flashes", DoomGamePython::setRenderScreenFlashes, pyb::arg("flashes"))
+        .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_screen_flashes", DoomGamePython::setRenderScreenFlashes,
+                                    pyb::arg("flashes"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_render_all_frames", DoomGamePython::setRenderAllFrames, pyb::arg("all_frames"))
         .CLASS_FUNC_2_PYT_WITH_ARGS("set_window_visible", DoomGamePython::setWindowVisible, pyb::arg("visiblity"))
         .CLASS_FUNC_2_PYT("get_screen_width", DoomGamePython::getScreenWidth)
@@ -809,7 +719,6 @@ PYBIND11_MODULE(vizdoom, vz){
         .CLASS_FUNC_2_PYT("get_screen_size", DoomGamePython::getScreenSize)
         .CLASS_FUNC_2_PYT("get_screen_pitch", DoomGamePython::getScreenPitch)
         .CLASS_FUNC_2_PYT("get_screen_format", DoomGamePython::getScreenFormat);
-
 
     /* Utilities */
     /*----------------------------------------------------------------------------------------------------------------*/
@@ -825,5 +734,4 @@ PYBIND11_MODULE(vizdoom, vz){
     FUNC_2_PYT_WITH_ARGS("is_binary_button", isBinaryButton, pyb::arg("button"));
     FUNC_2_PYT_WITH_ARGS("is_delta_button", isDeltaButton, pyb::arg("button"));
     vz.def("get_default_categories", getDefaultCategories, pyb::doc(docstrings::getDefaultCategories));
-
 }

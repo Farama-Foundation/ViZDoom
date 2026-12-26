@@ -39,10 +39,8 @@ namespace vizdoom {
     class DoomGame {
 
     public:
-
         DoomGame();
         virtual ~DoomGame();
-
 
         /* Flow Control */
         /*------------------------------------------------------------------------------------------------------------*/
@@ -91,7 +89,6 @@ namespace vizdoom {
         double getButtonMaxValue(Button button);
         double getButton(Button button);
 
-
         /* GameVariables getters and setters */
         /*------------------------------------------------------------------------------------------------------------*/
 
@@ -103,7 +100,6 @@ namespace vizdoom {
         size_t getAvailableGameVariablesSize();
         double getGameVariable(GameVariable variable);
 
-
         /* GameArgs getters and setters */
         /*------------------------------------------------------------------------------------------------------------*/
 
@@ -111,7 +107,6 @@ namespace vizdoom {
         void addGameArgs(std::string args);
         void clearGameArgs();
         std::string getGameArgs();
-
 
         /* Rewards getters and setters */
         /*------------------------------------------------------------------------------------------------------------*/
@@ -153,7 +148,6 @@ namespace vizdoom {
         double getLastReward();
         double getTotalReward();
 
-
         /* General game getters and setters */
         /*------------------------------------------------------------------------------------------------------------*/
 
@@ -186,7 +180,6 @@ namespace vizdoom {
         unsigned int getEpisodeTimeout();
         void setEpisodeTimeout(unsigned int tics);
         unsigned int getEpisodeTime();
-
 
         /* Output getters and setters */
         /*------------------------------------------------------------------------------------------------------------*/
@@ -256,7 +249,6 @@ namespace vizdoom {
         void setNotificationsBufferSize(int tics);
 
     protected:
-
         DoomController *doomController;
 
         /* Game state and actions */
@@ -315,8 +307,7 @@ namespace vizdoom {
         int lastArmor;
 
     private:
-
     };
-}
+} // namespace vizdoom
 
 #endif

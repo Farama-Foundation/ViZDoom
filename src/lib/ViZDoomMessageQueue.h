@@ -30,13 +30,13 @@
 
 namespace vizdoom {
 
-    namespace b         = boost;
-    namespace bip       = boost::interprocess;
+    namespace b = boost;
+    namespace bip = boost::interprocess;
 
-    /* Message queues' settings */
-    #define MQ_MAX_MSG_NUM      64
-    #define MQ_MAX_MSG_SIZE     sizeof(Message)
-    #define MQ_MAX_CMD_LEN      1024
+/* Message queues' settings */
+#define MQ_MAX_MSG_NUM 64
+#define MQ_MAX_MSG_SIZE sizeof(Message)
+#define MQ_MAX_CMD_LEN 1024
 
     /* Message struct */
     struct Message {
@@ -60,6 +60,6 @@ namespace vizdoom {
         bip::message_queue *mq;
         std::string name;
     };
-}
+} // namespace vizdoom
 
 #endif

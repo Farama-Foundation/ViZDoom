@@ -5,16 +5,13 @@
 #include <chrono>
 #include <thread>
 
-void sleep(unsigned int time){
-    std::this_thread::sleep_for(std::chrono::milliseconds(time));
-}
+void sleep(unsigned int time) { std::this_thread::sleep_for(std::chrono::milliseconds(time)); }
 
 using namespace vizdoom;
 
 int main() try {
 
     std::cout << "\n\nDELTA BUTTONS EXAMPLE\n\n";
-
 
     DoomGame game;
 
@@ -76,12 +73,12 @@ int main() try {
 
             std::cout << "State #" << state->number << "\n";
             std::cout << "Action made:";
-            for(auto a: action) std::cout << " " << a;
+            for (auto a : action)
+                std::cout << " " << a;
             std::cout << "\n";
             std::cout << "=====================\n";
 
-            if(sleepTime) sleep(sleepTime);
-
+            if (sleepTime) sleep(sleepTime);
         }
     }
 

@@ -33,20 +33,19 @@
 #include "s_sound.h"
 #include "sounddef.h"
 
-
 extern unsigned int vizScreenWidth, vizScreenHeight;
 extern size_t vizScreenPitch, vizScreenSize, vizScreenChannelSize;
 
 enum VIZScreenFormat {
-    VIZ_SCREEN_CRCGCB           = 0,
-    VIZ_SCREEN_RGB24            = 1,
-    VIZ_SCREEN_RGBA32           = 2,
-    VIZ_SCREEN_ARGB32           = 3,
-    VIZ_SCREEN_CBCGCR           = 4,
-    VIZ_SCREEN_BGR24            = 5,
-    VIZ_SCREEN_BGRA32           = 6,
-    VIZ_SCREEN_ABGR32           = 7,
-    VIZ_SCREEN_GRAY8            = 8,
+    VIZ_SCREEN_CRCGCB = 0,
+    VIZ_SCREEN_RGB24 = 1,
+    VIZ_SCREEN_RGBA32 = 2,
+    VIZ_SCREEN_ARGB32 = 3,
+    VIZ_SCREEN_CBCGCR = 4,
+    VIZ_SCREEN_BGR24 = 5,
+    VIZ_SCREEN_BGRA32 = 6,
+    VIZ_SCREEN_ABGR32 = 7,
+    VIZ_SCREEN_GRAY8 = 8,
     VIZ_SCREEN_DOOM_256_COLORS8 = 9
 };
 
@@ -56,7 +55,7 @@ void VIZ_BuffersFormatUpdate();
 
 void VIZ_BuffersUpdateSM();
 
-void VIZ_CopyBuffer(BYTE* vizBuffer);
+void VIZ_CopyBuffer(BYTE *vizBuffer);
 
 void VIZ_ScreenUpdate();
 

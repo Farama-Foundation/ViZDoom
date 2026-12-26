@@ -31,19 +31,19 @@
 #include <boost/interprocess/shared_memory_object.hpp>
 #include <cstdint>
 
-#define SM_REGION_COUNT         7
+#define SM_REGION_COUNT 7
 
-#define MAX_LABELS              256
-#define MAX_OBJECTS             4096
-#define MAX_SECTORS             2048
-#define MAX_LINES               16384
-#define MAX_SECTOR_LINES        1024
+#define MAX_LABELS 256
+#define MAX_OBJECTS 4096
+#define MAX_SECTORS 2048
+#define MAX_LINES 16384
+#define MAX_SECTOR_LINES 1024
 #define MAX_NOTIFICATIONS_CHARS 32768
 
 namespace vizdoom {
 
-    namespace b         = boost;
-    namespace bip       = boost::interprocess;
+    namespace b = boost;
+    namespace bip = boost::interprocess;
 
     /* SM region */
     /*----------------------------------------------------------------------------------------------------------------*/
@@ -87,7 +87,7 @@ namespace vizdoom {
         char name[MAX_NAME_LENGTH];
     };
 
-    struct SMSector{
+    struct SMSector {
         unsigned int id;
         double floorHeight;
         double ceilingHeight;
@@ -95,7 +95,7 @@ namespace vizdoom {
         unsigned int lines[MAX_SECTOR_LINES];
     };
 
-    struct SMLine{
+    struct SMLine {
         double position[4];
         bool isBlocking;
     };
@@ -260,6 +260,6 @@ namespace vizdoom {
         //0 - GameState, 1 - InputState, 2 - ScreenBuffer, 3 - DepthBuffer, 4 - LabelsBuffer, 5 - AutomapBuffer, 6 - AudioBuffer
         SMRegion region[SM_REGION_COUNT];
     };
-}
+} // namespace vizdoom
 
 #endif

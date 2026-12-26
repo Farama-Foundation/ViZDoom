@@ -9,7 +9,6 @@ int main() try {
 
     std::cout << "\n\nSPECTATOR EXAMPLE\n\n";
 
-
     DoomGame game;
 
     // Choose scenario config file you wish to be watched by agent.
@@ -66,11 +65,11 @@ int main() try {
 
             std::cout << "State #" << state->number << "\n";
             std::cout << "Action made:";
-            for(auto a: lastAction) std::cout << " " << a;
+            for (auto a : lastAction)
+                std::cout << " " << a;
             std::cout << "\n";
-            std::cout << "Action reward: " << reward <<"\n";
+            std::cout << "Action reward: " << reward << "\n";
             std::cout << "=====================\n";
-
         }
 
         std::cout << "Episode finished.\n";

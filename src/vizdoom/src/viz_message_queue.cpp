@@ -29,13 +29,13 @@
 
 #include <string>
 
-EXTERN_CVAR (Int, viz_debug)
-EXTERN_CVAR (Bool, viz_async)
+EXTERN_CVAR(Int, viz_debug)
+EXTERN_CVAR(Bool, viz_async)
 
 bip::message_queue *vizMQController = nullptr;
 bip::message_queue *vizMQDoom = nullptr;
 
-void VIZ_MQInit(const char * id){
+void VIZ_MQInit(const char *id) {
 
     Printf("VIZ_MQInit: Init message queues.\n");
 
@@ -44,32 +44,29 @@ void VIZ_MQInit(const char * id){
         const std::string doomName = std::string(VIZ_MQ_NAME_DOOM_BASE) + id;
         vizMQController = new bip::message_queue(bip::open_only, controllerName.c_str());
         vizMQDoom = new bip::message_queue(bip::open_only, doomName.c_str());
-    }
-    catch(...){ // bip::interprocess_exception
+    } catch (...) { // bip::interprocess_exception
         VIZ_Error(VIZ_FUNC, "Failed to open message queues.");
     }
 }
 
-
-void VIZ_MQSend(uint8_t code, const char * command){
+void VIZ_MQSend(uint8_t code, const char *command) {
     VIZMessage msg = {};
     msg.code = code;
-    if(command) strncpy(msg.command, command, VIZ_MQ_MAX_CMD_LEN - 1);
+    if (command) strncpy(msg.command, command, VIZ_MQ_MAX_CMD_LEN - 1);
 
-    if(vizMQController) vizMQController->send(&msg, sizeof(VIZMessage), 0);
+    if (vizMQController) vizMQController->send(&msg, sizeof(VIZMessage), 0);
 
     VIZ_DebugMsg(4, VIZ_FUNC, "Sent msg: %d.", code);
 }
 
 void VIZ_MQReceive(void *msg) {
-    if(vizMQDoom) {
+    if (vizMQDoom) {
         size_t size;
         unsigned int priority;
 
-        try{            
+        try {
             vizMQDoom->receive(msg, sizeof(VIZMessage), size, priority);
-        }
-        catch(...){ // bip::interprocess_exception
+        } catch (...) { // bip::interprocess_exception
             VIZ_Error(VIZ_FUNC, "Failed to receive message.");
         }
 
@@ -77,25 +74,25 @@ void VIZ_MQReceive(void *msg) {
     }
 }
 
-bool VIZ_MQTryReceive(void *msg){
+bool VIZ_MQTryReceive(void *msg) {
     size_t size;
     unsigned int priority;
 
     return vizMQDoom->try_receive(msg, sizeof(VIZMessage), size, priority);
 }
 
-void VIZ_MQTic(){
+void VIZ_MQTic() {
 
     VIZMessage msg;
 
     do {
-        if(!*viz_async) VIZ_MQReceive(&msg);
-        else if(!VIZ_MQTryReceive(&msg)) break;
+        if (!*viz_async)
+            VIZ_MQReceive(&msg);
+        else if (!VIZ_MQTryReceive(&msg))
+            break;
 
-        switch(msg.code){
-            case VIZ_MSG_CODE_TIC :
-                vizNextTic = true;
-                break;
+        switch (msg.code) {
+            case VIZ_MSG_CODE_TIC: vizNextTic = true; break;
 
             case VIZ_MSG_CODE_UPDATE:
                 VIZ_Update();
@@ -109,21 +106,19 @@ void VIZ_MQTic(){
                 break;
 
             case VIZ_MSG_CODE_COMMAND:
-                if(msg.command[0] != '\0') VIZ_Command(msg.command);
+                if (msg.command[0] != '\0') VIZ_Command(msg.command);
                 VIZ_CVARsUpdate();
                 break;
 
             case VIZ_MSG_CODE_CLOSE:
-            case VIZ_MSG_CODE_ERROR:
-                D_ClearAll();
-                exit(0);
+            case VIZ_MSG_CODE_ERROR: D_ClearAll(); exit(0);
 
-            default : break;
+            default: break;
         }
-    } while(!vizNextTic);
+    } while (!vizNextTic);
 }
 
-void VIZ_MQClose(){
+void VIZ_MQClose() {
     delete vizMQController;
     delete vizMQDoom;
 }

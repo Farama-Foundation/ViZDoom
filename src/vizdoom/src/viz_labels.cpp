@@ -28,11 +28,11 @@
 #ifdef VIZ_LABELS_TEST
 #include <SDL_events.h>
 #endif
-    
-VIZLabelsBuffer* vizLabels = NULL;
 
-VIZLabelsBuffer::VIZLabelsBuffer(unsigned int width, unsigned int height):
-        bufferSize(height * width), bufferWidth(width), bufferHeight(height) {
+VIZLabelsBuffer *vizLabels = NULL;
+
+VIZLabelsBuffer::VIZLabelsBuffer(unsigned int width, unsigned int height)
+    : bufferSize(height * width), bufferWidth(width), bufferHeight(height) {
 
     buffer = new BYTE[bufferSize];
     memset(buffer, 0, bufferSize);
@@ -40,50 +40,49 @@ VIZLabelsBuffer::VIZLabelsBuffer(unsigned int width, unsigned int height):
     this->currentLabel = 0;
     this->currentSprite = nullptr;
 
-    // SDL debug stuff
-    #ifdef VIZ_LABELS_TEST
-        for(int j = 0; j < 256; j++)
-        {
-            #ifndef VIZ_LABELS_COLORS
-                colors[j].r = colors[j].g = colors[j].b = j;
-            #else
-                colors[j].r= j%3==0 ? 255 : 0;
-                colors[j].g= j%3==1 ? 255 : 0;
-                colors[j].b= j%3==2 ? 255 : 0;
-                if(j%2==0)
-                    colors[j].r=colors[j].g=colors[j].b = j;
-                if(j%7==0){
-                    colors[j].r = 100;
-                    colors[j].g = 200;
-                    colors[j].b = 255;
-
-                }
-            #endif
+// SDL debug stuff
+#ifdef VIZ_LABELS_TEST
+    for (int j = 0; j < 256; j++) {
+#ifndef VIZ_LABELS_COLORS
+        colors[j].r = colors[j].g = colors[j].b = j;
+#else
+        colors[j].r = j % 3 == 0 ? 255 : 0;
+        colors[j].g = j % 3 == 1 ? 255 : 0;
+        colors[j].b = j % 3 == 2 ? 255 : 0;
+        if (j % 2 == 0) colors[j].r = colors[j].g = colors[j].b = j;
+        if (j % 7 == 0) {
+            colors[j].r = 100;
+            colors[j].g = 200;
+            colors[j].b = 255;
         }
-        this->window = SDL_CreateWindow("ViZDoom Labels Buffer", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, SDL_WINDOW_SHOWN);
-        this->surface =  SDL_GetWindowSurface(window);
-    #endif
+#endif
+    }
+    this->window = SDL_CreateWindow("ViZDoom Labels Buffer", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width,
+                                    height, SDL_WINDOW_SHOWN);
+    this->surface = SDL_GetWindowSurface(window);
+#endif
 }
 
 VIZLabelsBuffer::~VIZLabelsBuffer() {
     delete[] buffer;
 
-    #ifdef VIZ_LABELS_TEST
-        SDL_DestroyWindow(this->window);
-        window = NULL;
-        SDL_FreeSurface(this->surface);
-        surface = NULL;
-    #endif
+#ifdef VIZ_LABELS_TEST
+    SDL_DestroyWindow(this->window);
+    window = NULL;
+    SDL_FreeSurface(this->surface);
+    surface = NULL;
+#endif
 }
 
 // Get labels buffer pointer
-BYTE* VIZLabelsBuffer::getBuffer() { return buffer; }
+BYTE *VIZLabelsBuffer::getBuffer() { return buffer; }
 
 // Get pointer for requested pixel (x, y coords)
-BYTE* VIZLabelsBuffer::getBufferPoint(unsigned int x, unsigned int y) {
-    if( x < bufferWidth && y < bufferHeight )
+BYTE *VIZLabelsBuffer::getBufferPoint(unsigned int x, unsigned int y) {
+    if (x < bufferWidth && y < bufferHeight)
         return buffer + x + static_cast<size_t>(y) * bufferWidth;
-    else return NULL;
+    else
+        return NULL;
 }
 
 // Set point(x,y) value with next label
@@ -95,28 +94,20 @@ void VIZLabelsBuffer::setPoint(unsigned int x, unsigned int y) {
 // Set point(x,y) value with requested label
 inline void VIZLabelsBuffer::setPoint(unsigned int x, unsigned int y, BYTE label) {
     BYTE *map = getBufferPoint(x, y);
-    if(map != NULL) *map = label;
+    if (map != NULL) *map = label;
 }
 
 // Get buffer size
-unsigned int VIZLabelsBuffer::getBufferSize(){
-    return this->bufferSize;
-}
+unsigned int VIZLabelsBuffer::getBufferSize() { return this->bufferSize; }
 
 // Get buffer width
-unsigned int VIZLabelsBuffer::getBufferWidth(){
-    return bufferWidth;
-}
+unsigned int VIZLabelsBuffer::getBufferWidth() { return bufferWidth; }
 
 // Get buffer height
-unsigned int VIZLabelsBuffer::getBufferHeight(){
-    return bufferHeight;
-}
+unsigned int VIZLabelsBuffer::getBufferHeight() { return bufferHeight; }
 
 // Clear buffer - set every point to 0
-void VIZLabelsBuffer::clearBuffer() {
-    this->clearBuffer(0);
-}
+void VIZLabelsBuffer::clearBuffer() { this->clearBuffer(0); }
 
 // Set every point to color value
 void VIZLabelsBuffer::clearBuffer(BYTE color) {
@@ -128,39 +119,39 @@ void VIZLabelsBuffer::clearBuffer(BYTE color) {
     this->unsetSprite();
 }
 
-void VIZLabelsBuffer::lock() {this->locked=true; }
+void VIZLabelsBuffer::lock() { this->locked = true; }
 
-void VIZLabelsBuffer::unlock() {this->locked=false; }
+void VIZLabelsBuffer::unlock() { this->locked = false; }
 
 bool VIZLabelsBuffer::isLocked() { return this->locked; }
 
 void VIZLabelsBuffer::sizeUpdate() {
-    if(this->bufferWidth != (unsigned int)screen->GetWidth() || this->bufferHeight!=(unsigned int)screen->GetHeight()) {
+    if (this->bufferWidth != (unsigned int)screen->GetWidth() ||
+        this->bufferHeight != (unsigned int)screen->GetHeight()) {
         delete[] this->buffer;
-        this->bufferHeight=(unsigned)screen->GetHeight();
-        this->bufferWidth= (unsigned)screen->GetWidth();
-        this->bufferSize=this->bufferHeight*this->bufferWidth;
+        this->bufferHeight = (unsigned)screen->GetHeight();
+        this->bufferWidth = (unsigned)screen->GetWidth();
+        this->bufferSize = this->bufferHeight * this->bufferWidth;
         this->buffer = new BYTE[this->bufferSize];
 
-        #ifdef VIZ_LABELS_TEST
-            SDL_SetWindowSize(this->window, this->bufferWidth,this->bufferHeight);
-            this->surface=SDL_GetWindowSurface(this->window);
-        #endif
+#ifdef VIZ_LABELS_TEST
+        SDL_SetWindowSize(this->window, this->bufferWidth, this->bufferHeight);
+        this->surface = SDL_GetWindowSurface(this->window);
+#endif
     }
 }
 
-void VIZLabelsBuffer::updateBoundingBox(unsigned int x, unsigned int y){
-    if(!this->currentSprite)
-        return;
+void VIZLabelsBuffer::updateBoundingBox(unsigned int x, unsigned int y) {
+    if (!this->currentSprite) return;
 
-    if(x < this->currentSprite->minX) this->currentSprite->minX = x;
-    if(x > this->currentSprite->maxX) this->currentSprite->maxX = x;
-    if(y < this->currentSprite->minY) this->currentSprite->minY = y;
-    if(y > this->currentSprite->maxY) this->currentSprite->maxY = y;
+    if (x < this->currentSprite->minX) this->currentSprite->minX = x;
+    if (x > this->currentSprite->maxX) this->currentSprite->maxX = x;
+    if (y < this->currentSprite->minY) this->currentSprite->minY = y;
+    if (y > this->currentSprite->maxY) this->currentSprite->maxY = y;
     ++this->currentSprite->pointCount;
 }
 
-void VIZLabelsBuffer::addSprite(AActor *actor, vissprite_t* vis){
+void VIZLabelsBuffer::addSprite(AActor *actor, vissprite_t *vis) {
     VIZSprite sprite;
     sprite.actor = actor;
     sprite.vissprite = vis;
@@ -168,11 +159,10 @@ void VIZLabelsBuffer::addSprite(AActor *actor, vissprite_t* vis){
     this->sprites.push_back(sprite);
 }
 
-void VIZLabelsBuffer::addPSprite(AActor *actor, vissprite_t* vis){
-    if(this->pSprite != NULL){
+void VIZLabelsBuffer::addPSprite(AActor *actor, vissprite_t *vis) {
+    if (this->pSprite != NULL) {
         this->pSprite->vissprite = vis;
-    }
-    else {
+    } else {
         VIZSprite sprite;
         sprite.actor = actor;
         sprite.psprite = true;
@@ -183,40 +173,36 @@ void VIZLabelsBuffer::addPSprite(AActor *actor, vissprite_t* vis){
     }
 }
 
-BYTE VIZLabelsBuffer::getLabel(VIZSprite* sprite){
-    if(sprite->label > 0 && sprite->labeled)
-        return sprite->label;
+BYTE VIZLabelsBuffer::getLabel(VIZSprite *sprite) {
+    if (sprite->label > 0 && sprite->labeled) return sprite->label;
 
-    if(sprite->psprite) sprite->label = VIZ_MAX_LABELS - 1;
-    else{
+    if (sprite->psprite)
+        sprite->label = VIZ_MAX_LABELS - 1;
+    else {
         ++labeled;
-        sprite->label = static_cast<BYTE>(static_cast<size_t>(labeled) * (VIZ_MAX_LABELS - 1) / (this->sprites.size() + 1));
+        sprite->label =
+            static_cast<BYTE>(static_cast<size_t>(labeled) * (VIZ_MAX_LABELS - 1) / (this->sprites.size() + 1));
     }
     sprite->labeled = true;
     return sprite->label;
 }
 
-
-BYTE VIZLabelsBuffer::getLabel(vissprite_t* vis){
-    for(auto i = this->sprites.begin(); i != this->sprites.end(); ++i){
-        if(i->vissprite == vis){
+BYTE VIZLabelsBuffer::getLabel(vissprite_t *vis) {
+    for (auto i = this->sprites.begin(); i != this->sprites.end(); ++i) {
+        if (i->vissprite == vis) {
             return this->getLabel(&(*i));
         }
     }
     return 0;
 }
 
-std::vector<VIZSprite> VIZLabelsBuffer::getSprites(){
-    return this->sprites;
-}
+std::vector<VIZSprite> VIZLabelsBuffer::getSprites() { return this->sprites; }
 
-void VIZLabelsBuffer::setLabel(BYTE label){
-    this->currentLabel = label;
-}
+void VIZLabelsBuffer::setLabel(BYTE label) { this->currentLabel = label; }
 
-void VIZLabelsBuffer::setSprite(vissprite_t* vis){
-    for(auto i = this->sprites.begin(); i != this->sprites.end(); ++i){
-        if(i->vissprite == vis){
+void VIZLabelsBuffer::setSprite(vissprite_t *vis) {
+    for (auto i = this->sprites.begin(); i != this->sprites.end(); ++i) {
+        if (i->vissprite == vis) {
             this->currentLabel = this->getLabel(&(*i));
             this->currentSprite = &(*i);
             return;
@@ -226,16 +212,16 @@ void VIZLabelsBuffer::setSprite(vissprite_t* vis){
     this->currentSprite = NULL;
 }
 
-void VIZLabelsBuffer::unsetSprite(){
+void VIZLabelsBuffer::unsetSprite() {
     this->currentLabel = 0;
     this->currentSprite = NULL;
 }
 
-
 #ifdef VIZ_LABELS_TEST
 // Update labels debug window
 void VIZLabelsBuffer::testUpdate() {
-    SDL_Surface* surf = SDL_CreateRGBSurfaceFrom(this->buffer, this->bufferWidth, this->bufferHeight, 8, this->bufferWidth, 0, 0, 0, 0);
+    SDL_Surface *surf =
+        SDL_CreateRGBSurfaceFrom(this->buffer, this->bufferWidth, this->bufferHeight, 8, this->bufferWidth, 0, 0, 0, 0);
     SDL_SetPaletteColors(surf->format->palette, colors, 0, 256);
     SDL_BlitSurface(surf, NULL, this->surface, NULL);
     SDL_UpdateWindowSurface(this->window);

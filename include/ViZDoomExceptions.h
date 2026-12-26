@@ -29,61 +29,65 @@
 #include <string>
 #include <utility>
 
-namespace vizdoom{
+namespace vizdoom {
 
     class FileDoesNotExistException : public std::exception {
     public:
-        FileDoesNotExistException(std::string path): message("File \"" + std::move(path) + "\" does not exist."){}
-        ~FileDoesNotExistException() throw(){}
-        const char* what() const throw();
+        FileDoesNotExistException(std::string path) : message("File \"" + std::move(path) + "\" does not exist.") {}
+        ~FileDoesNotExistException() throw() {}
+        const char *what() const throw();
+
     private:
         std::string message;
     };
 
     class MessageQueueException : public std::exception {
     public:
-        MessageQueueException(){}
-        MessageQueueException(std::string error): error(std::move(error)){}
-        ~MessageQueueException() throw(){}
-        const char* what() const throw();
+        MessageQueueException() {}
+        MessageQueueException(std::string error) : error(std::move(error)) {}
+        ~MessageQueueException() throw() {}
+        const char *what() const throw();
+
     private:
         std::string error;
     };
 
     class SharedMemoryException : public std::exception {
     public:
-        SharedMemoryException(){}
-        SharedMemoryException(std::string error): error(std::move(error)){}
-        ~SharedMemoryException() throw(){}
-        const char* what() const throw();
+        SharedMemoryException() {}
+        SharedMemoryException(std::string error) : error(std::move(error)) {}
+        ~SharedMemoryException() throw() {}
+        const char *what() const throw();
+
     private:
         std::string error;
     };
 
     class ViZDoomErrorException : public std::exception {
     public:
-        ViZDoomErrorException(){}
-        ViZDoomErrorException(std::string error): error(std::move(error)){}
-        ~ViZDoomErrorException() throw(){}
-        const char* what() const throw();
+        ViZDoomErrorException() {}
+        ViZDoomErrorException(std::string error) : error(std::move(error)) {}
+        ~ViZDoomErrorException() throw() {}
+        const char *what() const throw();
+
     private:
         std::string error;
     };
 
     class ViZDoomIsNotRunningException : public std::exception {
     public:
-        const char* what() const throw();
+        const char *what() const throw();
     };
 
     class ViZDoomUnexpectedExitException : public std::exception {
     public:
-        const char* what() const throw();
+        const char *what() const throw();
     };
 
     class ViZDoomNoOpenALSoundException : public std::exception {
     public:
-        const char* what() const throw();
+        const char *what() const throw();
     };
-}
+} // namespace vizdoom
 
 #endif

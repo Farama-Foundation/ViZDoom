@@ -25,10 +25,10 @@
 #include "viz_defines.h"
 
 #ifdef VIZ_OS_WIN
-    #define USE_WINDOWS_DWORD
-    #include <Windows.h>
+#define USE_WINDOWS_DWORD
+#include <Windows.h>
 #else
-    #include <unistd.h>
+#include <unistd.h>
 #endif
 
 #include <boost/chrono.hpp>
@@ -38,26 +38,24 @@ namespace b = boost;
 namespace bt = boost::this_thread;
 namespace bc = boost::chrono;
 
-
 /* Sleep and interruptions handling */
 /*--------------------------------------------------------------------------------------------------------------------*/
 
-void VIZ_InterruptionPoint(){
-    #ifndef VIZ_OS_WIN
-        try{
-            bt::interruption_point();
-        }
-        catch(b::thread_interrupted &ex){
-            exit(0);
-        }
-    #endif
+void VIZ_InterruptionPoint() {
+#ifndef VIZ_OS_WIN
+    try {
+        bt::interruption_point();
+    } catch (b::thread_interrupted &ex) {
+        exit(0);
+    }
+#endif
 }
 
-void VIZ_Sleep(unsigned int ms){
-    //bt::sleep_for(bc::milliseconds(ms));
-    #ifdef VIZ_OS_WIN
-        Sleep(ms);
-    #else
-        usleep(ms);
-    #endif
+void VIZ_Sleep(unsigned int ms) {
+//bt::sleep_for(bc::milliseconds(ms));
+#ifdef VIZ_OS_WIN
+    Sleep(ms);
+#else
+    usleep(ms);
+#endif
 }
