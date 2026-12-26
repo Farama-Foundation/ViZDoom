@@ -80,25 +80,25 @@ class VizdoomEnv(gym.Env, EzPickle):
                                          Most settings should be set by this config file.
                                          If None, all the necessary config must be provided in **kwargs.
             frame_skip (int): The number of frames the will be advanced per action. 1 = take action on every frame. Default: 1.
-            max_buttons_pressed (int): Defines the number of binary buttons that can be selected at once. Default: 1.
+            max_buttons_pressed (int): Defines the number of binary buttons that can be selected at once. Default: 0.
                                        Should be >= 0. If < 0 a RuntimeError is raised.
-                                       If == 0, the binary action space becomes ``MultiBinary(len(num_binary_buttons))``
+                                       If == 0, the binary action space becomes ``MultiBinary(num_binary_buttons)``
                                        or ``MultiDiscrete([2] * num_binary_buttons)`` (depending on ``use_multi_binary_action_space`` flag)
                                        and [0, ``num_binary_buttons``] number of binary buttons can be selected.
                                        If > 0, the binary action space becomes ``Discrete(n)``
                                        and ``n`` actions can be selected.
                                        ``n`` is equal to number of possible buttons combinations
-                                       with the number of buttons pressed < ``max_buttons_pressed``.
+                                       with the number of buttons pressed <= ``max_buttons_pressed``.
             render_mode (Optional[str]): The render mode to use could be either "human" or "rgb_array"
-            skill_level (Optional[int]): If specified, sets the skill level (difficulty) of the game (overrides config file).
-                                         Valid values are 1 to 5, where 1 is the easiest and 5 is the hardest.
-            map (Optional[str]): If specified, sets the map to start. Should be a valid map ID defined in the WAD file (overrides config file).
+            doom_skill (int): If specified, sets the skill level (difficulty) of the game (overrides config file).
+                              Valid values are 1 to 5, where 1 is the easiest and 5 is the hardest.
+            doom_map (str): If specified, sets the map to start. Should be a valid map ID defined in the WAD file (overrides config file).
             treat_episode_timeout_as_truncation (bool): If True, the episode will be treated as truncated
                                                         when the internal episode timeout is reached.
                                                         This is compatibility option, ViZDoom versions <1.3.0 behave as if this was set to False.
                                                         Default: True.
-            use_multi_binary_action_space (bool): If True, the ``MultiBinary(len(num_binary_buttons))`` action space
-                                                  will be used for buttons binary buttons instead of ``MultiDiscrete([2] * len(num_binary_buttons))``.
+            use_multi_binary_action_space (bool): If True, the ``MultiBinary(num_binary_buttons)`` action space
+                                                  will be used for buttons binary buttons instead of ``MultiDiscrete([2] * num_binary_buttons)``.
                                                   This is compatibility option, ViZDoom versions <1.3.0 behave as if this was set to False.
                                                   Default: True.
             **kwargs: Additional config options to set in the DoomGame after loading the config file.
@@ -120,8 +120,8 @@ class VizdoomEnv(gym.Env, EzPickle):
 
         Action space can be a single one of binary/continuous action space, or a ``Dict`` containing both:
 
-        - "binary": Is ``Discrete(num_binary_buttons + 1)`` if :attr:`max_buttons_pressed` >= 1
-          or ``MultiBinary(len(num_binary_buttons))`` if :attr:`max_buttons_pressed` == 0 and :attr:`use_multi_binary_action_space` is True,
+        - "binary": Is ``Discrete(n)`` if :attr:`max_buttons_pressed` >= 1
+          or ``MultiBinary(num_binary_buttons)`` if :attr:`max_buttons_pressed` == 0 and :attr:`use_multi_binary_action_space` is True,
           or ``MultiDiscrete([2] * num_binary_buttons)`` if :attr:`max_buttons_pressed` == 0 and :attr:`use_multi_binary_action_space` is False,
         - "continuous": Is ``Box(float32.min, float32.max, (num_delta_buttons,), float32)``.
 
