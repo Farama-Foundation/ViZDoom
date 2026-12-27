@@ -42,7 +42,7 @@ for %%P in (38 39 310 311) do (
 	set PYTHON_LIBRARY=!PYTHON_LOCATION!\libs\python!PYTHON_VERSION!.lib
 
 	!PYTHON_EXECUTABLE! -m pip install --upgrade pip
-    !PYTHON_EXECUTABLE! -m pip install --upgrade numpy
+    !PYTHON_EXECUTABLE! -m pip install --upgrade "numpy>=2.0"
 
 	:: CMake command
 	:: %%% Minimal version
