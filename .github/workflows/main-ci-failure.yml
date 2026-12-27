@@ -5,6 +5,7 @@ on:
     # Keep this list in sync with the names of CI workflows triggered by pushes.
     workflows:
       - "Build and deploy docs"
+      - "C++ lint"
       - "Pre-commit checks"
       - "Test Gymnasium wrapper"
       - "Build and test Python wheels and make PyPI release"
@@ -33,7 +34,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CONTACTS: mwydmuch Trenza1ore
-          WATCHED: '["Build and deploy docs","Pre-commit checks","Test Gymnasium wrapper","Build and test Python wheels and make PyPI release","Build and test","Build and test Python wheels for Windows and make PyPI release"]'
+          WATCHED: '["Build and deploy docs","C++ lint","Pre-commit checks","Test Gymnasium wrapper","Build and test Python wheels and make PyPI release","Build and test","Build and test Python wheels for Windows and make PyPI release"]'
         run: |
           import json
           import os
