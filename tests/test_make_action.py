@@ -1,6 +1,7 @@
 # Tests for make_action method.
 
 import os
+import sys
 
 import numpy as np
 import pytest
@@ -189,7 +190,7 @@ def test_advance_action():
         (vzd.Button.LOOK_UP_DOWN_DELTA, vzd.GameVariable.PITCH),
     ],
 )
-@pytest.mark.parametrize("max_value", [0, 1, 7.5])
+@pytest.mark.parametrize("max_value", [1, 7.5])
 @pytest.mark.parametrize("direction", [-1, 1])
 def test_delta_button_max_value(button, variable, max_value, direction):
     game = vzd.DoomGame()
@@ -199,10 +200,8 @@ def test_delta_button_max_value(button, variable, max_value, direction):
     game.set_button_max_value(button, max_value)
     try:
         game.init()
-        action = direction * 20
-        bounded_action = direction * max_value if max_value else action
         results = []
-        for value in (bounded_action, action):
+        for value in (direction * max_value, direction * 20):
             game.set_seed(123)
             game.new_episode()
             initial_value = game.get_game_variable(variable)
@@ -211,5 +210,40 @@ def test_delta_button_max_value(button, variable, max_value, direction):
 
         assert results[0] != 0
         assert results[1] == results[0]
+    finally:
+        game.close()
+
+
+@pytest.mark.parametrize(
+    "limit,value,expected",
+    [
+        (0, 20, 20),
+        (7.5, 2, 2),
+        (7.5, 20, 7.5),
+        # Converting degrees to engine angle units can overflow before clipping.
+        (1, sys.float_info.max, 1),
+    ],
+)
+def test_delta_button_filtered_input(limit, value, expected):
+    # Read the filtered buttons directly, including vertical movement on a flat map.
+    buttons = [
+        vzd.Button.MOVE_FORWARD_BACKWARD_DELTA,
+        vzd.Button.MOVE_LEFT_RIGHT_DELTA,
+        vzd.Button.MOVE_UP_DOWN_DELTA,
+        vzd.Button.TURN_LEFT_RIGHT_DELTA,
+        vzd.Button.LOOK_UP_DOWN_DELTA,
+    ]
+    game = vzd.DoomGame()
+    game.load_config(os.path.join(vzd.scenarios_path, "basic.cfg"))
+    game.set_window_visible(False)
+    game.set_available_buttons(buttons)
+    for button in buttons:
+        game.set_button_max_value(button, limit)
+    try:
+        game.init()
+        for direction in (-1, 1):
+            game.make_action([direction * value] * len(buttons))
+            for button in buttons:
+                assert game.get_button(button) == pytest.approx(direction * expected)
     finally:
         game.close()
