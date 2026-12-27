@@ -85,7 +85,7 @@ See: [examples/python/delta_buttons.py](https://github.com/Farama-Foundation/ViZ
 
 See also:
 - [`Enums: Button`](../api/python/enums.md#vizdoom.Button)
-- [examples/python/DeltaDuttons.cpp](https://github.com/Farama-Foundation/ViZDoom/tree/main/examples/cpp/DeltaDuttons.cpp)
+- [examples/cpp/DeltaButtons.cpp](https://github.com/Farama-Foundation/ViZDoom/blob/main/examples/cpp/DeltaButtons.cpp)
 
 
 ## Agent does not fire after picking up ammo or weapon?

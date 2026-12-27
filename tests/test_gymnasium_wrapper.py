@@ -2,6 +2,10 @@
 
 import os
 import pickle
+import runpy
+import sys
+import warnings
+from unittest import mock
 
 import gymnasium
 import numpy as np
@@ -50,6 +54,7 @@ for skill in ["-S1-", "-S2-", "-S4-", "-S5-"]:
     VIZDOOM_ENVS = [env for env in VIZDOOM_ENVS if skill not in env]
 
 TEST_ENV_CONFIGS = f"{os.path.dirname(os.path.abspath(__file__))}/env_configs"
+EXAMPLES = f"{os.path.dirname(os.path.abspath(__file__))}/../examples/python"
 BUFFERS = ["screen", "depth", "labels", "automap", "audio", "notifications"]
 
 FP32_ACT_SPACE = dict(
@@ -460,3 +465,26 @@ def test_gymnasium_wrapper_seed(env_name: str):
         env2_name="Second",
         seed=1993,
     )
+
+
+@pytest.mark.parametrize(
+    "example, make_function",
+    [
+        ("gymnasium_wrapper.py", "make"),
+        ("gymnasium_spectator_mode.py", "make"),
+        ("gymnasium_vect_bench.py", "make_vec"),
+    ],
+)
+def test_gymnasium_examples_without_arguments(example: str, make_function: str):
+    class EnvRequested(Exception):
+        pass
+
+    with (
+        mock.patch.object(sys, "argv", [example]),
+        mock.patch.object(gymnasium, make_function, side_effect=EnvRequested) as make,
+        warnings.catch_warnings(),
+        pytest.raises(EnvRequested),
+    ):
+        runpy.run_path(f"{EXAMPLES}/{example}", run_name="__main__")
+
+    assert make.call_args.args[0] in gymnasium.envs.registry

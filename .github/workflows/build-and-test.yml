@@ -13,15 +13,6 @@ on:
       - 'pyproject.toml'
     branches: [main]
   pull_request:
-    paths:
-      - '.github/workflows/build-and-test.yml'
-      - 'include/**'
-      - 'scripts/**'
-      - 'src/**'
-      - 'tests/**'
-      - 'CMakeLists.txt'
-      - 'setup.py'
-      - 'pyproject.toml'
     branches: [main]
 
 permissions:
@@ -38,7 +29,8 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
-        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
+        # Keep the full Python matrix on non-PR runs.
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11","3.15"]' || '["3.11","3.12","3.13","3.14","3.15"]') }}
       fail-fast: true
     runs-on: ${{ matrix.os }}
 

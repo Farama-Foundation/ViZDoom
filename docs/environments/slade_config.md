@@ -16,7 +16,7 @@ For all these steps it is assumed that user installed ViZDoom in venv under `/ho
    :alt: SLADE new window
 ```
 
-After installing and starting SLADE, you need to configure the base resource paths. Go to `Edit` -> `Preferences` -> `Editing` -> `Base Resource Archive`. You need to add the path to the Doom2 WAD file (or any other IWAD file you want to use). If you do not have the Doom2 WAD file, you can use the free [Freedoom2](https://freedoom.github.io/) WAD file. It is distributed as a part of ViZDoom package. You can also download Freedoom from [here](https://freedoom.github.io/downloads/).
+After installing and starting SLADE, you need to configure the base resource paths. Go to `Edit` -> `Preferences` -> `Editing` -> `Base Resource Archive`. You need to add the path to the Doom2 WAD file (or any other IWAD file you want to use). If you do not have the Doom2 WAD file, you can use the free [Freedoom2](https://freedoom.github.io/) WAD file. It is distributed as a part of ViZDoom package. You can also download Freedoom from [here](https://freedoom.github.io/download.html).
 
 Click on the `Add archive` button and add the path to the base WAD file. In our case, it is `/home/marek/ViZDoom/venv/lib/python-3.13/site-packages/vizdoom/freedoom2.wad`, but can be also `doom2.wad` or any other IWAD file you want to use.
 All default WAD files available in ViZDoom are created for Doom/Freedoom 2 games.

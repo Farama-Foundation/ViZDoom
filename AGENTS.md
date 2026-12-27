@@ -4,7 +4,7 @@
 - C++11 core + ZDoom engine fork, built with CMake and `make`.
 - C++ code relies on Boost, SDL2, OpenAL, and other common libraries (BZip2, JPEG, Zlib, GME, etc., included in the src), they are found via CMake.
 - Python bindings via pybind11; packaging via setuptools.
-- Python runtime deps: `numpy`, `gymnasium`, `pygame-ce` (see `setup.py`).
+- Python runtime deps: `numpy`, `gymnasium`, `pygame-ce`, `farama-notifications` (see `setup.py`).
 - Tests: `pytest`, `pytest-xdist`, `psutil`.
 - Docs: Sphinx (see `docs/` and `docs/conf.py`).
 

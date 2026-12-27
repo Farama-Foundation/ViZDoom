@@ -16,8 +16,6 @@ on:
       - 'pyproject.toml'
     branches: [main]
   pull_request:
-    paths:
-      - '.github/workflows/build-and-test-wheels.yml'
     branches: [main]
   release:
     types: [published]
@@ -119,7 +117,9 @@ jobs:
 
       - name: Install OpenAL on Ubuntu
         if: runner.os == 'Linux'
-        run: sudo apt install -y libopenal-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenal-dev
 
       - name: Install macOS Apple Silicon wheel on ${{ matrix.os }}
         if: matrix.os == 'macos-15' || matrix.os == 'macos-26'
