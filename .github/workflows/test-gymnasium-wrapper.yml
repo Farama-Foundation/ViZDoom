@@ -13,15 +13,6 @@ on:
       - 'pyproject.toml'
     branches: [main]
   pull_request:
-    paths:
-      - '.github/workflows/test-gymnasium-wrapper.yml'
-      - 'gymnasium_wrapper/**'
-      - 'include/**'
-      - 'src/**'
-      - 'tests/test_gymnasium_wrapper.py'
-      - 'CMakeLists.txt'
-      - 'setup.py'
-      - 'pyproject.toml'
     branches: [main]
 
 permissions:
