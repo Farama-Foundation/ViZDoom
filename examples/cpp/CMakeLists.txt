@@ -33,7 +33,12 @@ else()
 	endif()
 endif()
 
-find_package(Boost COMPONENTS filesystem thread system date_time chrono regex iostreams REQUIRED)
+# Boost 1.89 removed the separate Boost.System library.
+set(VIZDOOM_BOOST_COMPONENTS filesystem thread date_time chrono regex iostreams)
+find_package(Boost 1.89 QUIET CONFIG COMPONENTS ${VIZDOOM_BOOST_COMPONENTS})
+if(NOT Boost_FOUND)
+    find_package(Boost REQUIRED COMPONENTS ${VIZDOOM_BOOST_COMPONENTS} system)
+endif()
 find_package(Threads REQUIRED)
 
 set( VIZDOOM_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../include )
