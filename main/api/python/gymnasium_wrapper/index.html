@@ -389,25 +389,25 @@ Child classes are defined in gymnasium_env_defns.py,</p>
 Most settings should be set by this config file.
 If None, all the necessary config must be provided in <a href="#id1"><span class="problematic" id="id2">**</span></a>kwargs.</p></li>
 <li><p><strong>frame_skip</strong> (<em>int</em>) – The number of frames the will be advanced per action. 1 = take action on every frame. Default: 1.</p></li>
-<li><p><strong>max_buttons_pressed</strong> (<em>int</em>) – Defines the number of binary buttons that can be selected at once. Default: 1.
+<li><p><strong>max_buttons_pressed</strong> (<em>int</em>) – Defines the number of binary buttons that can be selected at once. Default: 0.
 Should be &gt;= 0. If &lt; 0 a RuntimeError is raised.
-If == 0, the binary action space becomes <code class="docutils literal notranslate"><span class="pre">MultiBinary(len(num_binary_buttons))</span></code>
+If == 0, the binary action space becomes <code class="docutils literal notranslate"><span class="pre">MultiBinary(num_binary_buttons)</span></code>
 or <code class="docutils literal notranslate"><span class="pre">MultiDiscrete([2]</span> <span class="pre">*</span> <span class="pre">num_binary_buttons)</span></code> (depending on <code class="docutils literal notranslate"><span class="pre">use_multi_binary_action_space</span></code> flag)
 and [0, <code class="docutils literal notranslate"><span class="pre">num_binary_buttons</span></code>] number of binary buttons can be selected.
 If &gt; 0, the binary action space becomes <code class="docutils literal notranslate"><span class="pre">Discrete(n)</span></code>
 and <code class="docutils literal notranslate"><span class="pre">n</span></code> actions can be selected.
 <code class="docutils literal notranslate"><span class="pre">n</span></code> is equal to number of possible buttons combinations
-with the number of buttons pressed &lt; <code class="docutils literal notranslate"><span class="pre">max_buttons_pressed</span></code>.</p></li>
+with the number of buttons pressed &lt;= <code class="docutils literal notranslate"><span class="pre">max_buttons_pressed</span></code>.</p></li>
 <li><p><strong>render_mode</strong> (<em>Optional</em><em>[</em><em>str</em><em>]</em>) – The render mode to use could be either “human” or “rgb_array”</p></li>
-<li><p><strong>skill_level</strong> (<em>Optional</em><em>[</em><em>int</em><em>]</em>) – If specified, sets the skill level (difficulty) of the game (overrides config file).
+<li><p><strong>doom_skill</strong> (<em>int</em>) – If specified, sets the skill level (difficulty) of the game (overrides config file).
 Valid values are 1 to 5, where 1 is the easiest and 5 is the hardest.</p></li>
-<li><p><strong>map</strong> (<em>Optional</em><em>[</em><em>str</em><em>]</em>) – If specified, sets the map to start. Should be a valid map ID defined in the WAD file (overrides config file).</p></li>
+<li><p><strong>doom_map</strong> (<em>str</em>) – If specified, sets the map to start. Should be a valid map ID defined in the WAD file (overrides config file).</p></li>
 <li><p><strong>treat_episode_timeout_as_truncation</strong> (<em>bool</em>) – If True, the episode will be treated as truncated
 when the internal episode timeout is reached.
 This is compatibility option, ViZDoom versions &lt;1.3.0 behave as if this was set to False.
 Default: True.</p></li>
-<li><p><strong>use_multi_binary_action_space</strong> (<em>bool</em>) – If True, the <code class="docutils literal notranslate"><span class="pre">MultiBinary(len(num_binary_buttons))</span></code> action space
-will be used for buttons binary buttons instead of <code class="docutils literal notranslate"><span class="pre">MultiDiscrete([2]</span> <span class="pre">*</span> <span class="pre">len(num_binary_buttons))</span></code>.
+<li><p><strong>use_multi_binary_action_space</strong> (<em>bool</em>) – If True, the <code class="docutils literal notranslate"><span class="pre">MultiBinary(num_binary_buttons)</span></code> action space
+will be used for buttons binary buttons instead of <code class="docutils literal notranslate"><span class="pre">MultiDiscrete([2]</span> <span class="pre">*</span> <span class="pre">num_binary_buttons)</span></code>.
 This is compatibility option, ViZDoom versions &lt;1.3.0 behave as if this was set to False.
 Default: True.</p></li>
 <li><p><strong>**kwargs</strong> – Additional config options to set in the DoomGame after loading the config file.</p></li>
@@ -430,8 +430,8 @@ The buffer size defaults to <code class="docutils literal notranslate"><span cla
 </ul>
 <p>Action space can be a single one of binary/continuous action space, or a <code class="docutils literal notranslate"><span class="pre">Dict</span></code> containing both:</p>
 <ul class="simple">
-<li><p>“binary”: Is <code class="docutils literal notranslate"><span class="pre">Discrete(num_binary_buttons</span> <span class="pre">+</span> <span class="pre">1)</span></code> if <code class="xref py py-attr docutils literal notranslate"><span class="pre">max_buttons_pressed</span></code> &gt;= 1
-or <code class="docutils literal notranslate"><span class="pre">MultiBinary(len(num_binary_buttons))</span></code> if <code class="xref py py-attr docutils literal notranslate"><span class="pre">max_buttons_pressed</span></code> == 0 and <code class="xref py py-attr docutils literal notranslate"><span class="pre">use_multi_binary_action_space</span></code> is True,
+<li><p>“binary”: Is <code class="docutils literal notranslate"><span class="pre">Discrete(n)</span></code> if <code class="xref py py-attr docutils literal notranslate"><span class="pre">max_buttons_pressed</span></code> &gt;= 1
+or <code class="docutils literal notranslate"><span class="pre">MultiBinary(num_binary_buttons)</span></code> if <code class="xref py py-attr docutils literal notranslate"><span class="pre">max_buttons_pressed</span></code> == 0 and <code class="xref py py-attr docutils literal notranslate"><span class="pre">use_multi_binary_action_space</span></code> is True,
 or <code class="docutils literal notranslate"><span class="pre">MultiDiscrete([2]</span> <span class="pre">*</span> <span class="pre">num_binary_buttons)</span></code> if <code class="xref py py-attr docutils literal notranslate"><span class="pre">max_buttons_pressed</span></code> == 0 and <code class="xref py py-attr docutils literal notranslate"><span class="pre">use_multi_binary_action_space</span></code> is False,</p></li>
 <li><p>“continuous”: Is <code class="docutils literal notranslate"><span class="pre">Box(float32.min,</span> <span class="pre">float32.max,</span> <span class="pre">(num_delta_buttons,),</span> <span class="pre">float32)</span></code>.</p></li>
 </ul>
