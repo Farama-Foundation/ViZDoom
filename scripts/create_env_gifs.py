@@ -408,7 +408,7 @@ def main():
         "VizdoomMyWayHome-v1",
         "VizdoomPredictPosition-v1",
         "VizdoomTakeCover-v1",
-        "VizdoomDeathmatch-v1",
+        "VizdoomDeathmatch-v2",
         "VizdoomHealthGatheringSupreme-v1",
         # TODO?
         # "VizdoomDoomE1M1-S3-v0",
