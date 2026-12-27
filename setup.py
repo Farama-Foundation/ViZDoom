@@ -265,7 +265,7 @@ setup(
         ],
     },
     install_requires=[
-        "numpy",
+        "numpy>=2.0",
         "gymnasium>=1.1.0",
         "pygame-ce>=2.1.3",
         "farama-notifications>=0.0.1",

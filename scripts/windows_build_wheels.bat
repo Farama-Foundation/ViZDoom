@@ -30,7 +30,7 @@ for %%P in (38 39 310 311) do (
 	set PYTHON_EXECUTABLE=!PYTHON_LOCATION!\python.exe
 
 	!PYTHON_EXECUTABLE! -m pip install --upgrade pip
-    !PYTHON_EXECUTABLE! -m pip install --upgrade numpy
+    !PYTHON_EXECUTABLE! -m pip install --upgrade "numpy>=2.0"
 	!PYTHON_EXECUTABLE! -m pip install --upgrade setuptools wheel twine
 	!PYTHON_EXECUTABLE! setup.py bdist_wheel
 )
