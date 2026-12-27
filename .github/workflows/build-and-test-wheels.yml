@@ -16,8 +16,6 @@ on:
       - 'pyproject.toml'
     branches: [main]
   pull_request:
-    paths:
-      - '.github/workflows/build-and-test-wheels.yml'
     branches: [main]
   release:
     types: [published]
