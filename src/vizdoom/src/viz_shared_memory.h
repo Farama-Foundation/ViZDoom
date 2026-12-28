@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_SHARED_MEMORY_H__
-#define __VIZ_SHARED_MEMORY_H__
+#ifndef VIZ_SHARED_MEMORY_H_
+#define VIZ_SHARED_MEMORY_H_
 
 #include <boost/interprocess/shared_memory_object.hpp>
 #include <boost/interprocess/mapped_region.hpp>
@@ -30,35 +30,35 @@
 #define VIZ_SM_NAME_BASE "ViZDoomSM"
 #define VIZ_SM_REGION_COUNT 7
 
-#define VIZ_SM_GAMESTATE_NUM    0
-#define VIZ_SM_INPUTSTATE_NUM   1
-#define VIZ_SM_SCREEN_NUM       2
-#define VIZ_SM_DEPTH_NUM        3
-#define VIZ_SM_LABELS_NUM       4
-#define VIZ_SM_AUTOMAP_NUM      5
-#define VIZ_SM_AUDIO_NUM        6
+#define VIZ_SM_GAMESTATE_NUM 0
+#define VIZ_SM_INPUTSTATE_NUM 1
+#define VIZ_SM_SCREEN_NUM 2
+#define VIZ_SM_DEPTH_NUM 3
+#define VIZ_SM_LABELS_NUM 4
+#define VIZ_SM_AUTOMAP_NUM 5
+#define VIZ_SM_AUDIO_NUM 6
 
-#define VIZ_SM_GAMESTATE    vizSMRegion[VIZ_SM_GAMESTATE_NUM]
-#define VIZ_SM_INPUTSTATE   vizSMRegion[VIZ_SM_INPUTSTATE_NUM]
-#define VIZ_SM_SCREEN       vizSMRegion[VIZ_SM_SCREEN_NUM]
-#define VIZ_SM_DEPTH        vizSMRegion[VIZ_SM_DEPTH_NUM]
-#define VIZ_SM_LABELS       vizSMRegion[VIZ_SM_LABELS_NUM]
-#define VIZ_SM_AUTOMAP      vizSMRegion[VIZ_SM_AUTOMAP_NUM]
-#define VIZ_SM_AUDIO        vizSMRegion[VIZ_SM_AUDIO_NUM]
+#define VIZ_SM_GAMESTATE vizSMRegion[VIZ_SM_GAMESTATE_NUM]
+#define VIZ_SM_INPUTSTATE vizSMRegion[VIZ_SM_INPUTSTATE_NUM]
+#define VIZ_SM_SCREEN vizSMRegion[VIZ_SM_SCREEN_NUM]
+#define VIZ_SM_DEPTH vizSMRegion[VIZ_SM_DEPTH_NUM]
+#define VIZ_SM_LABELS vizSMRegion[VIZ_SM_LABELS_NUM]
+#define VIZ_SM_AUTOMAP vizSMRegion[VIZ_SM_AUTOMAP_NUM]
+#define VIZ_SM_AUDIO vizSMRegion[VIZ_SM_AUDIO_NUM]
 
 namespace bip = boost::interprocess;
 
 extern bip::shared_memory_object vizSM;
 extern size_t vizSMSize;
 
-struct VIZSMRegion{
+struct VIZSMRegion {
     bip::mapped_region *region;
     void *address;
     size_t offset;
     size_t size;
     bool writeable;
 
-    VIZSMRegion(){
+    VIZSMRegion() {
         this->region = NULL;
         this->address = NULL;
         this->offset = 0;
@@ -69,15 +69,15 @@ struct VIZSMRegion{
 
 extern VIZSMRegion vizSMRegion[VIZ_SM_REGION_COUNT];
 
-void VIZ_SMInit(const char * id);
+void VIZ_SMInit(const char *id);
 
 void VIZ_SMUpdate(size_t buffersSize);
 
-void VIZ_SMCreateRegion(VIZSMRegion* regionPtr, bool writeable, size_t offset, size_t size);
+void VIZ_SMCreateRegion(VIZSMRegion *regionPtr, bool writeable, size_t offset, size_t size);
 
-void VIZ_SMDeleteRegion(VIZSMRegion* regionPtr);
+void VIZ_SMDeleteRegion(VIZSMRegion *regionPtr);
 
-size_t VIZ_SMGetRegionOffset(VIZSMRegion* regionPtr);
+size_t VIZ_SMGetRegionOffset(VIZSMRegion *regionPtr);
 
 void VIZ_SMClose();
 

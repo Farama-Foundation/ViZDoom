@@ -26,35 +26,23 @@
 
 namespace vizdoom {
 
-    double doomTicsToMs(double tics, unsigned int ticrate) {
-        return 1000.0 / ticrate * tics;
-    }
+    double doomTicsToMs(double tics, unsigned int ticrate) { return 1000.0 / ticrate * tics; }
 
-    double msToDoomTics(double ms, unsigned int ticrate) {
-        return static_cast<double>(ticrate) / 1000.0 * ms;
-    }
+    double msToDoomTics(double ms, unsigned int ticrate) { return static_cast<double>(ticrate) / 1000.0 * ms; }
 
-    double doomTicsToSec(double tics, unsigned int ticrate) {
-        return 1.0 / ticrate * tics;
-    }
+    double doomTicsToSec(double tics, unsigned int ticrate) { return 1.0 / ticrate * tics; }
 
-    double secToDoomTics(double sec, unsigned int ticrate) {
-        return static_cast<double>(ticrate) * sec;
-    }
+    double secToDoomTics(double sec, unsigned int ticrate) { return static_cast<double>(ticrate) * sec; }
 
+    double doomFixedToDouble(int doomFixed) { return static_cast<double>(doomFixed) / 65536.0; }
 
-    double doomFixedToDouble(int doomFixed) {
-        return static_cast<double>(doomFixed) / 65536.0;
-    }
+    double doomFixedToDouble(double doomFixed) { return doomFixed / 65536.0; }
 
-    double doomFixedToDouble(double doomFixed) {
-        return doomFixed / 65536.0;
-    }
+#define CASE_ENUM(e)                                                                                                   \
+    case e: return #e;
 
-    #define CASE_ENUM(e) case e: return #e;
-
-    std::string modeToString(Mode mode){
-        switch(mode) {
+    std::string modeToString(Mode mode) {
+        switch (mode) {
             CASE_ENUM(PLAYER)
             CASE_ENUM(SPECTATOR)
             CASE_ENUM(ASYNC_PLAYER)
@@ -63,8 +51,8 @@ namespace vizdoom {
         }
     }
 
-    std::string screenFormatToString(ScreenFormat screenFormat){
-        switch(screenFormat) {
+    std::string screenFormatToString(ScreenFormat screenFormat) {
+        switch (screenFormat) {
             CASE_ENUM(CRCGCB)
             CASE_ENUM(RGB24)
             CASE_ENUM(RGBA32)
@@ -79,8 +67,8 @@ namespace vizdoom {
         }
     }
 
-    std::string automapModeToString(AutomapMode automapMode){
-        switch(automapMode) {
+    std::string automapModeToString(AutomapMode automapMode) {
+        switch (automapMode) {
             CASE_ENUM(NORMAL)
             CASE_ENUM(WHOLE)
             CASE_ENUM(OBJECTS)
@@ -89,8 +77,8 @@ namespace vizdoom {
         }
     }
 
-    std::string gameVariableToString(GameVariable gameVariable){
-        switch(gameVariable) {
+    std::string gameVariableToString(GameVariable gameVariable) {
+        switch (gameVariable) {
             CASE_ENUM(KILLCOUNT)
             CASE_ENUM(ITEMCOUNT)
             CASE_ENUM(SECRETCOUNT)
@@ -223,8 +211,8 @@ namespace vizdoom {
         }
     }
 
-    std::string buttonToString(Button button){
-        switch(button) {
+    std::string buttonToString(Button button) {
+        switch (button) {
             CASE_ENUM(ATTACK)
             CASE_ENUM(USE)
             CASE_ENUM(JUMP)
@@ -272,15 +260,9 @@ namespace vizdoom {
         }
     }
 
-    bool isBinaryButton(Button button){
-        return button < BINARY_BUTTON_COUNT;
-    }
+    bool isBinaryButton(Button button) { return button < BINARY_BUTTON_COUNT; }
 
-    bool isDeltaButton(Button button) {
-        return button >= BINARY_BUTTON_COUNT && button < BUTTON_COUNT;
-    }
+    bool isDeltaButton(Button button) { return button >= BINARY_BUTTON_COUNT && button < BUTTON_COUNT; }
 
-    std::vector<std::string> getDefaultCategories() {
-        return categories;
-    }
-}
+    std::vector<std::string> getDefaultCategories() { return categories; }
+} // namespace vizdoom

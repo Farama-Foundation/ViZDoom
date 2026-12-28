@@ -37,7 +37,7 @@
 
 #include <cstddef>
 #include <cstring>
-
+#include <utility>
 
 namespace vizdoom {
     DoomGame::DoomGame() {
@@ -98,19 +98,22 @@ namespace vizdoom {
                 }
 
                 this->resetState();
+            } catch (...) {
+                throw;
             }
-            catch (...) { throw; }
 
             return running;
-        } else return false;
+        } else
+            return false;
     }
 
     void DoomGame::close() {
         if (this->isRunning()) {
             try {
                 this->doomController->close();
+            } catch (...) {
+                throw;
             }
-            catch (...) { throw; }
 
             this->lastAction.clear();
             this->nextAction.clear();
@@ -121,31 +124,21 @@ namespace vizdoom {
         }
     }
 
-    bool DoomGame::isRunning() {
-        return this->running && this->doomController->isDoomRunning();
-    }
+    bool DoomGame::isRunning() { return this->running && this->doomController->isDoomRunning(); }
 
-    std::string DoomGame::getInstanceId() {
-        return this->doomController->getInstanceId();
-    }
+    std::string DoomGame::getInstanceId() { return this->doomController->getInstanceId(); }
 
-    bool DoomGame::isMultiplayerGame() {
-        return this->running && this->doomController->isMultiplayerGame();
-    }
+    bool DoomGame::isMultiplayerGame() { return this->running && this->doomController->isMultiplayerGame(); }
 
-    bool DoomGame::isRecordingEpisode(){
-        return this->running && this->doomController->isRecording();
-    }
+    bool DoomGame::isRecordingEpisode() { return this->running && this->doomController->isRecording(); }
 
-    bool DoomGame::isReplayingEpisode(){
-        return this->running && this->doomController->isReplaying();
-    }
+    bool DoomGame::isReplayingEpisode() { return this->running && this->doomController->isReplaying(); }
 
     void DoomGame::newEpisode(std::string recordingFilePath) {
 
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
 
-        this->doomController->restartMap(recordingFilePath);
+        this->doomController->restartMap(std::move(recordingFilePath));
         this->resetState();
     }
 
@@ -154,7 +147,7 @@ namespace vizdoom {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
 
         //this->doomController->restartMap(); // Workaround for some problems
-        this->doomController->playDemo(filePath, player);
+        this->doomController->playDemo(std::move(filePath), player);
         this->resetState();
     }
 
@@ -181,8 +174,9 @@ namespace vizdoom {
             try {
                 this->doomController->tics(tics, updateState);
                 if (updateState) this->updateState();
+            } catch (...) {
+                throw;
             }
-            catch (...) { throw; }
         }
     }
 
@@ -213,8 +207,7 @@ namespace vizdoom {
         /* Common rewards */
         int liveTime = this->doomController->getMapLastTic() - this->lastMapTic;
         reward += (liveTime > 0 ? liveTime : 0) * this->livingReward;
-        if (!this->doomController->isPlayerDead() && this->doomController->isMapEnded())
-            reward += this->mapExitReward;
+        if (!this->doomController->isPlayerDead() && this->doomController->isMapEnded()) reward += this->mapExitReward;
 
         /* Death penalty */
         int deathCount = this->doomController->getDeathCount();
@@ -225,46 +218,46 @@ namespace vizdoom {
 
         /* Kill reward */
         int killCount = this->doomController->getKillCount();
-        if (this->killReward != 0 && killCount > this->lastKillCount){
+        if (this->killReward != 0 && killCount > this->lastKillCount) {
             reward += (killCount - this->lastKillCount) * this->killReward;
         }
         this->lastKillCount = killCount;
-        
+
         /* Secret reward */
         int secretCount = this->doomController->getSecretCount();
-        if (this->secretReward != 0 && secretCount > this->lastSecretCount){
+        if (this->secretReward != 0 && secretCount > this->lastSecretCount) {
             reward += (secretCount - this->lastSecretCount) * this->secretReward;
         }
         this->lastSecretCount = secretCount;
 
         /* Item reward */
         int itemCount = this->doomController->getItemCount();
-        if (this->itemReward != 0 && itemCount > this->lastItemCount){
+        if (this->itemReward != 0 && itemCount > this->lastItemCount) {
             reward += (itemCount - this->lastItemCount) * this->itemReward;
         }
         this->lastItemCount = itemCount;
 
         /* Frag reward */
         int fragCount = this->doomController->getFragCount();
-        if (this->fragReward != 0 && fragCount > this->lastFragCount){
+        if (this->fragReward != 0 && fragCount > this->lastFragCount) {
             reward += (fragCount - this->lastFragCount) * this->fragReward;
         }
         this->lastFragCount = fragCount;
 
         /* Hit reward */
         int hitCount = this->doomController->getHitCount();
-        if (this->hitReward != 0 && hitCount > this->lastHitCount){
+        if (this->hitReward != 0 && hitCount > this->lastHitCount) {
             reward += (hitCount - this->lastHitCount) * this->hitReward;
         }
         this->lastHitCount = hitCount;
-        
+
         /* Hit taken penalty */
         int hitsTaken = this->doomController->getHitsTaken();
         if (this->hitTakenPenalty != 0 && hitsTaken > this->lastHitsTaken) {
             reward -= (hitsTaken - this->lastHitsTaken) * this->hitTakenPenalty;
         }
         this->lastHitsTaken = hitsTaken;
-        
+
         /* Damage made reward */
         double damageCount = this->doomController->getDamageCount();
         if (this->damageMadeReward != 0 && damageCount > this->lastDamageCount) {
@@ -301,12 +294,11 @@ namespace vizdoom {
     void DoomGame::updateState() {
 
         /* Update last action */
-        if(this->doomController->isAllowDoomInput() || this->doomController->isReplaying()) {
+        if (this->doomController->isAllowDoomInput() || this->doomController->isReplaying()) {
             for (unsigned int i = 0; i < this->availableButtons.size(); ++i) {
                 this->lastAction[i] = this->doomController->getButtonState(this->availableButtons[i]);
             }
-        }
-        else{
+        } else {
             for (unsigned int i = 0; i < this->availableButtons.size(); ++i) {
                 this->lastAction[i] = this->nextAction[i];
             }
@@ -315,8 +307,10 @@ namespace vizdoom {
         /* Update reward */
         this->updateReward();
 
-        if (this->doomController->isRunDoomAsync()) this->lastMapTic = this->doomController->getMapTic();
-        else this->lastMapTic = this->doomController->getMapLastTic();
+        if (this->doomController->isRunDoomAsync())
+            this->lastMapTic = this->doomController->getMapTic();
+        else
+            this->lastMapTic = this->doomController->getMapLastTic();
 
         /* Update state */
         if (!this->isEpisodeFinished()) {
@@ -329,14 +323,13 @@ namespace vizdoom {
 
             /* Updates vars */
             for (unsigned int i = 0; i < this->availableGameVariables.size(); ++i) {
-                this->state->gameVariables[i] =
-                        this->doomController->getGameVariable(this->availableGameVariables[i]);
+                this->state->gameVariables[i] = this->doomController->getGameVariable(this->availableGameVariables[i]);
             }
 
             /* Update buffers */
-            const int channels = this->getScreenChannels();
-            const int width = this->getScreenWidth();
-            const int height = this->getScreenHeight();
+            const size_t channels = this->getScreenChannels();
+            const size_t width = this->getScreenWidth();
+            const size_t height = this->getScreenHeight();
 
             const size_t graySize = width * height;
             const size_t colorSize = graySize * channels;
@@ -347,7 +340,8 @@ namespace vizdoom {
             /* Audio */
             if (this->doomController->isAudioBufferEnabled()) {
                 const int16_t *audioBuf = this->doomController->getAudioBuffer();
-                const size_t audioSize = SOUND_NUM_CHANNELS * this->getAudioSamplesPerTic() * this->getAudioBufferSize();
+                const size_t audioSize = static_cast<size_t>(SOUND_NUM_CHANNELS) * this->getAudioSamplesPerTic() *
+                                         this->getAudioBufferSize();
                 this->state->audioBuffer = std::make_shared<std::vector<int16_t>>(audioBuf, audioBuf + audioSize);
             }
 
@@ -355,7 +349,8 @@ namespace vizdoom {
             if (this->doomController->isDepthBufferEnabled()) {
                 buf = this->doomController->getDepthBuffer();
                 this->state->depthBuffer = std::make_shared<std::vector<uint8_t>>(buf, buf + graySize);
-            } else this->state->depthBuffer = nullptr;
+            } else
+                this->state->depthBuffer = nullptr;
 
             /* Labels */
             this->state->labels.clear();
@@ -371,13 +366,15 @@ namespace vizdoom {
                     this->state->labels.back().objectName = std::string(smState->LABEL[i].objectName);
                     this->state->labels.back().objectCategory = std::string(smState->LABEL[i].objectCategory);
                 }
-            } else this->state->labelsBuffer = nullptr;
+            } else
+                this->state->labelsBuffer = nullptr;
 
             /* Automap */
             if (this->doomController->isAutomapEnabled()) {
                 buf = this->doomController->getAutomapBuffer();
                 this->state->automapBuffer = std::make_shared<std::vector<uint8_t>>(buf, buf + colorSize);
-            } else this->state->automapBuffer = nullptr;
+            } else
+                this->state->automapBuffer = nullptr;
 
             /* Update objects */
             this->state->objects.clear();
@@ -390,11 +387,11 @@ namespace vizdoom {
                     this->state->objects.back().category = std::string(smState->OBJECT[i].category);
                 }
             }
-            
+
             /* Update sectors */
             static_assert(sizeof(Line) == sizeof(SMLine), "vizdoom::Line and vizdoom::SMLine have different sizes");
             this->state->sectors.clear();
-            if(this->doomController->isSectorsEnabled()){
+            if (this->doomController->isSectorsEnabled()) {
                 for (unsigned int i = 0; i < smState->SECTOR_COUNT; ++i) {
                     this->state->sectors.emplace_back();
                     this->state->sectors.back().id = smState->SECTOR[i].id;
@@ -403,24 +400,28 @@ namespace vizdoom {
                     for (unsigned int j = 0; j < smState->SECTOR[i].lineCount; ++j) {
                         unsigned int l = smState->SECTOR[i].lines[j];
                         this->state->sectors.back().lines.emplace_back();
-                        std::memcpy(&this->state->sectors.back().lines.back().x1, &smState->LINE[l].position[0], sizeof(Line));
+                        std::memcpy(&this->state->sectors.back().lines.back().x1, &smState->LINE[l].position[0],
+                                    sizeof(Line));
                     }
                 }
             }
 
             /* Update text console */
             if (this->doomController->isNotificationsEnabled()) {
-                this->state->notificationsBuffer = std::string(smState->NOTIFICATIONS_TEXT, smState->NOTIFICATIONS_TEXT + smState->NOTIFICATIONS_TEXT_SIZE);
-            } else this->state->notificationsBuffer.clear();
+                this->state->notificationsBuffer = std::string(
+                    smState->NOTIFICATIONS_TEXT, smState->NOTIFICATIONS_TEXT + smState->NOTIFICATIONS_TEXT_SIZE);
+            } else
+                this->state->notificationsBuffer.clear();
 
-        } else this->state = nullptr;
+        } else
+            this->state = nullptr;
 
         /* Update server state */
         this->serverState = std::make_shared<ServerState>();
 
         this->serverState->tic = this->doomController->getMapTic();
         this->serverState->playerCount = this->doomController->getPlayerCount();
-        for(int i = 0; i < MAX_PLAYERS; ++i){
+        for (int i = 0; i < MAX_PLAYERS; ++i) {
             this->serverState->playersInGame[i] = this->doomController->isPlayerInGame(i);
             this->serverState->playersNames[i] = this->doomController->getPlayerName(i);
             this->serverState->playersFrags[i] = this->doomController->getPlayerFrags(i);
@@ -435,7 +436,7 @@ namespace vizdoom {
         return this->state;
     }
 
-    ServerStatePtr DoomGame::getServerState(){
+    ServerStatePtr DoomGame::getServerState() {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         return this->serverState;
     }
@@ -473,57 +474,52 @@ namespace vizdoom {
         this->lastReward = 0;
     }
 
-    std::vector<Button> DoomGame::getAvailableButtons() {
-        return this->availableButtons;
-    }
+    std::vector<Button> DoomGame::getAvailableButtons() { return this->availableButtons; }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::setAvailableButtons(std::vector<Button> buttons) {
         this->clearAvailableButtons();
-        for(auto i : buttons) this->addAvailableButton(i);
+        for (auto i : buttons)
+            this->addAvailableButton(i);
     }
 
     void DoomGame::addAvailableButton(Button button, double maxValue) {
-        if (!this->isRunning() && std::find(this->availableButtons.begin(),
-                                            this->availableButtons.end(), button) == this->availableButtons.end()) {
+        if (!this->isRunning() && std::find(this->availableButtons.begin(), this->availableButtons.end(), button) ==
+                                      this->availableButtons.end()) {
             this->availableButtons.push_back(button);
         }
-        if(maxValue != -1) this->doomController->setButtonMaxValue(button, maxValue);
+        if (maxValue != -1) this->doomController->setButtonMaxValue(button, maxValue);
     }
 
     void DoomGame::clearAvailableButtons() {
         if (!this->isRunning()) this->availableButtons.clear();
     }
 
-    size_t DoomGame::getAvailableButtonsSize() {
-        return this->availableButtons.size();
-    }
+    size_t DoomGame::getAvailableButtonsSize() { return this->availableButtons.size(); }
 
     void DoomGame::setButtonMaxValue(Button button, double maxValue) {
         this->doomController->setButtonMaxValue(button, maxValue);
     }
 
-    double DoomGame::getButtonMaxValue(Button button) {
-        return this->doomController->getButtonMaxValue(button);
-    }
+    double DoomGame::getButtonMaxValue(Button button) { return this->doomController->getButtonMaxValue(button); }
 
-    double DoomGame::getButton(Button button){
-        if(!this->isRunning()) throw ViZDoomIsNotRunningException();
+    double DoomGame::getButton(Button button) {
+        if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         return this->doomController->getButtonState(button);
     }
 
-    std::vector<GameVariable> DoomGame::getAvailableGameVariables(){
-        return this->availableGameVariables;
-    }
+    std::vector<GameVariable> DoomGame::getAvailableGameVariables() { return this->availableGameVariables; }
 
-    void DoomGame::setAvailableGameVariables(std::vector<GameVariable> variables){
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
+    void DoomGame::setAvailableGameVariables(std::vector<GameVariable> variables) {
         this->clearAvailableGameVariables();
-        for(auto i : variables) this->addAvailableGameVariable(i);
+        for (auto i : variables)
+            this->addAvailableGameVariable(i);
     }
 
     void DoomGame::addAvailableGameVariable(GameVariable variable) {
-        if (!this->isRunning() &&
-            std::find(this->availableGameVariables.begin(), this->availableGameVariables.end(), variable)
-            == this->availableGameVariables.end()) {
+        if (!this->isRunning() && std::find(this->availableGameVariables.begin(), this->availableGameVariables.end(),
+                                            variable) == this->availableGameVariables.end()) {
             this->availableGameVariables.push_back(variable);
         }
     }
@@ -532,28 +528,24 @@ namespace vizdoom {
         if (!this->isRunning()) this->availableGameVariables.clear();
     }
 
-    size_t DoomGame::getAvailableGameVariablesSize() {
-        return this->availableGameVariables.size();
-    }
+    size_t DoomGame::getAvailableGameVariablesSize() { return this->availableGameVariables.size(); }
 
     void DoomGame::setGameArgs(std::string args) {
         this->clearGameArgs();
-        this->addGameArgs(args);
+        this->addGameArgs(std::move(args));
     }
 
     void DoomGame::addGameArgs(std::string args) {
         if (args.length() != 0) {
             std::vector<std::string> argsVec;
-            b::split(argsVec, args, b::is_any_of("\t\n "));
-            for (auto &arg : argsVec){
-                if (arg.length() > 0) this->doomController->addCustomArg(arg);
+            b::split(argsVec, args, [](char ch) { return ch == '\t' || ch == '\n' || ch == ' '; });
+            for (auto &arg : argsVec) {
+                if (arg.length() > 0) this->doomController->addCustomArg(std::move(arg));
             }
         }
     }
 
-    void DoomGame::clearGameArgs() {
-        this->doomController->clearCustomArgs();
-    }
+    void DoomGame::clearGameArgs() { this->doomController->clearCustomArgs(); }
 
     std::string DoomGame::getGameArgs() {
         auto argsVec = this->doomController->getCustomArgs();
@@ -561,6 +553,7 @@ namespace vizdoom {
         return argsStr;
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::sendGameCommand(std::string cmd) {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         this->doomController->sendCommand(cmd);
@@ -568,31 +561,34 @@ namespace vizdoom {
 
     Mode DoomGame::getMode() { return this->mode; };
 
-    void DoomGame::setMode(Mode mode) { if (!this->isRunning()) this->mode = mode; }
+    void DoomGame::setMode(Mode mode) {
+        if (!this->isRunning()) this->mode = mode;
+    }
 
     unsigned int DoomGame::getTicrate() { return this->doomController->getTicrate(); }
 
     void DoomGame::setTicrate(unsigned int ticrate) { this->doomController->setTicrate(ticrate); }
 
-    double DoomGame::getGameVariable(GameVariable variable){
-        if(!this->isRunning()) throw ViZDoomIsNotRunningException();
+    double DoomGame::getGameVariable(GameVariable variable) {
+        if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         return this->doomController->getGameVariable(variable);
     }
 
     std::string DoomGame::getViZDoomPath() { return this->doomController->getExePath(); }
 
-    void DoomGame::setViZDoomPath(std::string filePath) { this->doomController->setExePath(filePath); }
+    void DoomGame::setViZDoomPath(std::string filePath) { this->doomController->setExePath(std::move(filePath)); }
 
     std::string DoomGame::getDoomGamePath() { return this->doomController->getIwadPath(); }
 
-    void DoomGame::setDoomGamePath(std::string filePath) { this->doomController->setIwadPath(filePath); }
+    void DoomGame::setDoomGamePath(std::string filePath) { this->doomController->setIwadPath(std::move(filePath)); }
 
     std::string DoomGame::getDoomScenarioPath() { return this->doomController->getFilePath(); }
 
-    void DoomGame::setDoomScenarioPath(std::string filePath) { this->doomController->setFilePath(filePath); }
+    void DoomGame::setDoomScenarioPath(std::string filePath) { this->doomController->setFilePath(std::move(filePath)); }
 
     std::string DoomGame::getDoomMap() { return this->doomController->getMap(); }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     void DoomGame::setDoomMap(std::string map) {
         this->doomController->setMap(map);
         if (this->isRunning()) this->resetState();
@@ -604,7 +600,7 @@ namespace vizdoom {
 
     std::string DoomGame::getDoomConfigPath() { return this->doomController->getConfigPath(); }
 
-    void DoomGame::setDoomConfigPath(std::string filePath) { this->doomController->setConfigPath(filePath); }
+    void DoomGame::setDoomConfigPath(std::string filePath) { this->doomController->setConfigPath(std::move(filePath)); }
 
     unsigned int DoomGame::getSeed() { return this->doomController->getInstanceSeed(); }
 
@@ -697,7 +693,11 @@ namespace vizdoom {
     void DoomGame::setScreenResolution(ScreenResolution resolution) {
         unsigned int width = 0, height = 0;
 
-#define CASE_RES(w, h) case RES_##w##X##h : width = w; height = h; break;
+#define CASE_RES(w, h)                                                                                                 \
+    case RES_##w##X##h:                                                                                                \
+        width = w;                                                                                                     \
+        height = h;                                                                                                    \
+        break;
 
         switch (resolution) {
             CASE_RES(160, 120)
@@ -764,7 +764,9 @@ namespace vizdoom {
 
     bool DoomGame::isAutomapBufferEnabled() { return this->doomController->isAutomapEnabled(); }
 
-    void DoomGame::setAutomapBufferEnabled(bool automapBuffer) { this->doomController->setAutomapEnabled(automapBuffer); }
+    void DoomGame::setAutomapBufferEnabled(bool automapBuffer) {
+        this->doomController->setAutomapEnabled(automapBuffer);
+    }
 
     void DoomGame::setAutomapMode(AutomapMode mode) { this->doomController->setAutomapMode(mode); }
 
@@ -772,15 +774,21 @@ namespace vizdoom {
 
     void DoomGame::setAutomapRenderTextures(bool textures) { this->doomController->setAutomapRenderTextures(textures); }
 
-    void DoomGame::setAutomapRenderObjectsAsSprites(bool sprites) { this->doomController->setAutomapRenderObjectsAsSprites(sprites); }
+    void DoomGame::setAutomapRenderObjectsAsSprites(bool sprites) {
+        this->doomController->setAutomapRenderObjectsAsSprites(sprites);
+    }
 
     bool DoomGame::isObjectsInfoEnabled() { return this->doomController->isObjectsEnabled(); }
 
-    void DoomGame::setObjectsInfoEnabled(bool objectsInfo) { return this->doomController->setObjectsEnabled(objectsInfo); }
+    void DoomGame::setObjectsInfoEnabled(bool objectsInfo) {
+        return this->doomController->setObjectsEnabled(objectsInfo);
+    }
 
     bool DoomGame::isSectorsInfoEnabled() { return this->doomController->isSectorsEnabled(); }
 
-    void DoomGame::setSectorsInfoEnabled(bool sectorsInfo) { return this->doomController->setSectorsEnabled(sectorsInfo); }
+    void DoomGame::setSectorsInfoEnabled(bool sectorsInfo) {
+        return this->doomController->setSectorsEnabled(sectorsInfo);
+    }
 
     void DoomGame::setRenderHud(bool hud) { this->doomController->setRenderHud(hud); }
 
@@ -822,7 +830,8 @@ namespace vizdoom {
     void DoomGame::setAudioSamplingRate(SamplingRate samplingRate) {
         int samp_freq = 0;
 
-#define CASE_SF(f) case SR_##f : samp_freq = f; break;
+#define CASE_SF(f)                                                                                                     \
+    case SR_##f: samp_freq = f; break;
 
         switch (samplingRate) {
             CASE_SF(11025)
@@ -840,7 +849,9 @@ namespace vizdoom {
 
     bool DoomGame::isNotificationsBufferEnabled() { return this->doomController->isNotificationsEnabled(); }
 
-    void DoomGame::setNotificationsBufferEnabled(bool notificationsBuffer) { this->doomController->setNotificationsEnabled(notificationsBuffer); }
+    void DoomGame::setNotificationsBufferEnabled(bool notificationsBuffer) {
+        this->doomController->setNotificationsEnabled(notificationsBuffer);
+    }
 
     int DoomGame::getNotificationsBufferSize() { return this->doomController->getNotificationsBufferSize(); }
 
@@ -858,23 +869,27 @@ namespace vizdoom {
 
     ScreenFormat DoomGame::getScreenFormat() { return this->doomController->getScreenFormat(); }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     bool DoomGame::loadConfig(std::string filePath) {
         ConfigLoader configLoader(this);
         return configLoader.load(filePath);
     }
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
     bool DoomGame::setConfig(std::string configString) {
         ConfigLoader configLoader(this);
         return configLoader.set(configString);
     }
 
-    void DoomGame::save(std::string filePath){
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
+    void DoomGame::save(std::string filePath) {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         this->doomController->saveGame(filePath);
     }
 
-    void DoomGame::load(std::string filePath){
+    // NOLINTNEXTLINE(performance-unnecessary-value-param) Preserve the public C++ ABI.
+    void DoomGame::load(std::string filePath) {
         this->doomController->loadGame(filePath);
         updateState();
     }
-}
+} // namespace vizdoom

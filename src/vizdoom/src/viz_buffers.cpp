@@ -37,137 +37,148 @@ bool alpha;
 
 BYTE *vizScreenSM = NULL, *vizDepthSM = NULL, *vizLabelsSM = NULL, *vizAutomapSM = NULL, *vizAudioSM = NULL;
 
-EXTERN_CVAR (Int, viz_debug)
-EXTERN_CVAR (Int, viz_screen_format)
-EXTERN_CVAR (Bool, viz_depth)
-EXTERN_CVAR (Bool, viz_labels)
-EXTERN_CVAR (Bool, viz_automap)
-EXTERN_CVAR (Bool, viz_nocheat)
-EXTERN_CVAR (Bool, viz_nosound)
-EXTERN_CVAR (Bool, viz_soft_audio)
-EXTERN_CVAR (Int, viz_samp_freq)
-EXTERN_CVAR (Int, viz_audio_tics)
+EXTERN_CVAR(Int, viz_debug)
+EXTERN_CVAR(Int, viz_screen_format)
+EXTERN_CVAR(Bool, viz_depth)
+EXTERN_CVAR(Bool, viz_labels)
+EXTERN_CVAR(Bool, viz_automap)
+EXTERN_CVAR(Bool, viz_nocheat)
+EXTERN_CVAR(Bool, viz_nosound)
+EXTERN_CVAR(Bool, viz_soft_audio)
+EXTERN_CVAR(Int, viz_samp_freq)
+EXTERN_CVAR(Int, viz_audio_tics)
 
 void VIZ_BuffersInit() {
 
     VIZ_BuffersFormatUpdate();
     VIZ_BuffersUpdateSM();
 
-    Printf("VIZ_BuffersInit:\n  Screen: width: %d, height: %d, pitch: %zu, format: ",
-           vizScreenWidth, vizScreenHeight, vizScreenPitch);
+    Printf("VIZ_BuffersInit:\n  Screen: width: %d, height: %d, pitch: %zu, format: ", vizScreenWidth, vizScreenHeight,
+           vizScreenPitch);
 
-    switch(*viz_screen_format){
-        case VIZ_SCREEN_CRCGCB:             Printf("CRCGCB\n"); break;
-        case VIZ_SCREEN_RGB24:              Printf("RGB24\n"); break;
-        case VIZ_SCREEN_RGBA32:             Printf("RGBA32\n"); break;
-        case VIZ_SCREEN_ARGB32:             Printf("ARGB32\n"); break;
-        case VIZ_SCREEN_CBCGCR:             Printf("CBCGCR\n"); break;
-        case VIZ_SCREEN_BGR24:              Printf("BGR24\n"); break;
-        case VIZ_SCREEN_BGRA32:             Printf("BGRA32\n"); break;
-        case VIZ_SCREEN_ABGR32:             Printf("ABGR32\n"); break;
-        case VIZ_SCREEN_GRAY8:              Printf("GRAY8\n"); break;
-        case VIZ_SCREEN_DOOM_256_COLORS8:   Printf("DOOM_256_COLORS\n"); break;
-        default:                            Printf("UNKNOWN\n");
+    switch (*viz_screen_format) {
+        case VIZ_SCREEN_CRCGCB: Printf("CRCGCB\n"); break;
+        case VIZ_SCREEN_RGB24: Printf("RGB24\n"); break;
+        case VIZ_SCREEN_RGBA32: Printf("RGBA32\n"); break;
+        case VIZ_SCREEN_ARGB32: Printf("ARGB32\n"); break;
+        case VIZ_SCREEN_CBCGCR: Printf("CBCGCR\n"); break;
+        case VIZ_SCREEN_BGR24: Printf("BGR24\n"); break;
+        case VIZ_SCREEN_BGRA32: Printf("BGRA32\n"); break;
+        case VIZ_SCREEN_ABGR32: Printf("ABGR32\n"); break;
+        case VIZ_SCREEN_GRAY8: Printf("GRAY8\n"); break;
+        case VIZ_SCREEN_DOOM_256_COLORS8: Printf("DOOM_256_COLORS\n"); break;
+        default: Printf("UNKNOWN\n");
     }
 
-    if(*viz_soft_audio) {
+    if (*viz_soft_audio) {
         Printf("  Audio: samp. freq.: %d, tics: %d\n", *viz_samp_freq, *viz_audio_tics);
     }
 }
 
-void VIZ_BuffersFormatUpdate(){
+void VIZ_BuffersFormatUpdate() {
 
     // screen
-    vizScreenWidth = (unsigned int) screen->GetWidth();
-    vizScreenHeight = (unsigned int) screen->GetHeight();
+    vizScreenWidth = (unsigned int)screen->GetWidth();
+    vizScreenHeight = (unsigned int)screen->GetHeight();
     vizScreenChannelSize = sizeof(BYTE) * vizScreenWidth * vizScreenHeight;
     vizScreenSize = vizScreenChannelSize;
     vizScreenPitch = vizScreenWidth;
 
-    switch(*viz_screen_format){
-        case VIZ_SCREEN_CRCGCB :
+    switch (*viz_screen_format) {
+        case VIZ_SCREEN_CRCGCB:
             posMulti = 1;
-            rPos = 0; gPos = (int)vizScreenSize; bPos = 2 * (int)vizScreenSize;
+            rPos = 0;
+            gPos = (int)vizScreenSize;
+            bPos = 2 * (int)vizScreenSize;
             alpha = false;
             vizScreenSize *= 3;
             break;
 
-        case VIZ_SCREEN_RGB24 :
+        case VIZ_SCREEN_RGB24:
             vizScreenSize *= 3;
             vizScreenPitch *= 3;
             posMulti = 3;
-            rPos = 0; gPos = 1; bPos = 2;
+            rPos = 0;
+            gPos = 1;
+            bPos = 2;
             alpha = false;
             break;
 
-        case VIZ_SCREEN_RGBA32 :
+        case VIZ_SCREEN_RGBA32:
             vizScreenSize *= 4;
             vizScreenPitch *= 4;
             posMulti = 4;
             rPos = 0, gPos = 1, bPos = 2;
-            alpha = true; aPos = 3;
+            alpha = true;
+            aPos = 3;
             break;
 
-        case VIZ_SCREEN_ARGB32 :
+        case VIZ_SCREEN_ARGB32:
             vizScreenSize *= 4;
             vizScreenPitch *= 4;
             posMulti = 4;
             rPos = 1, gPos = 2, bPos = 3;
-            alpha = true; aPos = 0;
+            alpha = true;
+            aPos = 0;
             break;
 
-        case VIZ_SCREEN_CBCGCR :
+        case VIZ_SCREEN_CBCGCR:
             posMulti = 1;
-            rPos = 2 * (int)vizScreenSize; gPos = (int)vizScreenSize, bPos = 0;
+            rPos = 2 * (int)vizScreenSize;
+            gPos = (int)vizScreenSize, bPos = 0;
             alpha = false;
             vizScreenSize *= 3;
             break;
 
-        case VIZ_SCREEN_BGR24 :
+        case VIZ_SCREEN_BGR24:
             vizScreenSize *= 3;
             vizScreenPitch *= 3;
             posMulti = 3;
-            rPos = 2; gPos = 1; bPos = 0;
+            rPos = 2;
+            gPos = 1;
+            bPos = 0;
             alpha = false;
             break;
 
-        case VIZ_SCREEN_BGRA32 :
+        case VIZ_SCREEN_BGRA32:
             vizScreenSize *= 4;
             vizScreenPitch *= 4;
             posMulti = 4;
-            rPos = 2; gPos = 1; bPos = 0;
-            alpha = true; aPos = 3;
+            rPos = 2;
+            gPos = 1;
+            bPos = 0;
+            alpha = true;
+            aPos = 3;
             break;
 
-        case VIZ_SCREEN_ABGR32 :
+        case VIZ_SCREEN_ABGR32:
             vizScreenSize *= 4;
             vizScreenPitch *= 4;
             posMulti = 4;
-            rPos = 3; gPos = 2; bPos = 1;
-            alpha = true; aPos = 0;
+            rPos = 3;
+            gPos = 2;
+            bPos = 1;
+            alpha = true;
+            aPos = 0;
             break;
 
         case VIZ_SCREEN_GRAY8:
-            break;
+        case VIZ_SCREEN_DOOM_256_COLORS8: break;
 
-        case VIZ_SCREEN_DOOM_256_COLORS8:
-            break;
-
-        default:
-            VIZ_Error(VIZ_FUNC, "Unknown screen format.");
+        default: VIZ_Error(VIZ_FUNC, "Unknown screen format.");
     }
 
-    if (vizDepthMap != NULL){
+    if (vizDepthMap != NULL) {
         delete vizDepthMap;
         vizDepthMap = NULL;
     }
 
-    if (vizLabels != NULL){
+    if (vizLabels != NULL) {
         delete vizLabels;
         vizLabels = NULL;
     }
 
-    if(!*viz_nocheat) {
+    if (!*viz_nocheat) {
         if (*viz_depth) vizDepthMap = new VIZDepthBuffer(vizScreenWidth, vizScreenHeight);
         if (*viz_labels) vizLabels = new VIZLabelsBuffer(vizScreenWidth, vizScreenHeight);
     }
@@ -178,19 +189,19 @@ void VIZ_BuffersFormatUpdate(){
     vizAudioSize = vizAudioSizePerTic * *viz_audio_tics;
 }
 
-void VIZ_BuffersUpdateSM(){
+void VIZ_BuffersUpdateSM() {
     const int numBuffers = 5;
     size_t SMBufferSize[numBuffers] = {vizScreenSize, 0, 0, 0, 0};
     size_t SMBuffersSize = vizScreenSize;
-    if (*viz_depth){
+    if (*viz_depth) {
         SMBuffersSize += vizScreenChannelSize;
         SMBufferSize[1] = vizScreenChannelSize;
     }
-    if (*viz_labels){
+    if (*viz_labels) {
         SMBuffersSize += vizScreenChannelSize;
         SMBufferSize[2] = vizScreenChannelSize;
     }
-    if (*viz_automap){
+    if (*viz_automap) {
         SMBuffersSize += vizScreenSize;
         SMBufferSize[3] = vizScreenSize;
     }
@@ -207,14 +218,13 @@ void VIZ_BuffersUpdateSM(){
             if (SMBufferSize[i]) {
                 VIZ_SMCreateRegion(bufferRegion, false, VIZ_SMGetRegionOffset(bufferRegion), SMBufferSize[i]);
                 memset(bufferRegion->address, 0, bufferRegion->size);
-            }
-            else VIZ_SMDeleteRegion(bufferRegion);
+            } else
+                VIZ_SMDeleteRegion(bufferRegion);
 
-            VIZ_DebugMsg(1, VIZ_FUNC, "region: %d, offset %zu, size: %zu", VIZ_SM_SCREEN_NUM + i,
-                         bufferRegion->offset, bufferRegion->size);
+            VIZ_DebugMsg(1, VIZ_FUNC, "region: %d, offset %zu, size: %zu", VIZ_SM_SCREEN_NUM + i, bufferRegion->offset,
+                         bufferRegion->size);
         }
-    }
-    catch(...){ // bip::interprocess_exception
+    } catch (...) { // bip::interprocess_exception
         VIZ_Error(VIZ_FUNC, "Failed to map buffers.");
     }
 
@@ -225,12 +235,12 @@ void VIZ_BuffersUpdateSM(){
     vizAudioSM = static_cast<BYTE *>(VIZ_SM_AUDIO.address);
 }
 
-void VIZ_CopyBuffer(BYTE *vizBuffer){
+void VIZ_CopyBuffer(BYTE *vizBuffer) {
 
-    if(screen == NULL) return;
+    if (screen == NULL) return;
 
     const BYTE *buffer = screen->GetBuffer();
-    if(buffer == NULL) return;
+    if (buffer == NULL) return;
 
     PalEntry palette[256];
     screen->GetFlashedPalette(palette);
@@ -242,22 +252,20 @@ void VIZ_CopyBuffer(BYTE *vizBuffer){
 
     VIZ_DebugMsg(3, VIZ_FUNC, "bufferSize: %d, screenSize: %d", vizScreenSize, screenSize);
 
-    if(vizScreenChannelSize != screenSize || vizScreenWidth != screenWidth)
+    if (vizScreenChannelSize != screenSize || vizScreenWidth != screenWidth)
         VIZ_Error(VIZ_FUNC, "Buffers size mismatch.");
 
-    if(*viz_screen_format == VIZ_SCREEN_DOOM_256_COLORS8){
-        for(unsigned int i = 0; i < screenSize; ++i){
+    if (*viz_screen_format == VIZ_SCREEN_DOOM_256_COLORS8) {
+        for (unsigned int i = 0; i < screenSize; ++i) {
             unsigned int b = i + (i / screenWidth) * bufferPitchWidthDiff;
             vizBuffer[i] = buffer[b];
         }
-    }
-    else if(*viz_screen_format == VIZ_SCREEN_GRAY8){
-        for(unsigned int i = 0; i < screenSize; ++i){
+    } else if (*viz_screen_format == VIZ_SCREEN_GRAY8) {
+        for (unsigned int i = 0; i < screenSize; ++i) {
             unsigned int b = i + (i / screenWidth) * bufferPitchWidthDiff;
             vizBuffer[i] = 0.21 * palette[buffer[b]].r + 0.72 * palette[buffer[b]].g + 0.07 * palette[buffer[b]].b;
         }
-    }
-    else {
+    } else {
         for (unsigned int i = 0; i < screenSize; ++i) {
             unsigned int pos = i * posMulti;
             unsigned int b = i + (i / screenWidth) * bufferPitchWidthDiff;
@@ -269,29 +277,27 @@ void VIZ_CopyBuffer(BYTE *vizBuffer){
     }
 }
 
-void VIZ_ScreenUpdate(){
+void VIZ_ScreenUpdate() {
     screen->Lock(true);
 
     VIZ_CopyBuffer(vizScreenSM);
 
-    if (*viz_depth && vizDepthMap != NULL)
-        memcpy(vizDepthSM, vizDepthMap->getBuffer(), vizDepthMap->getBufferSize());
+    if (*viz_depth && vizDepthMap != NULL) memcpy(vizDepthSM, vizDepthMap->getBuffer(), vizDepthMap->getBufferSize());
 
-    if (*viz_labels && vizLabels != NULL)
-        memcpy(vizLabelsSM, vizLabels->getBuffer(), vizLabels->getBufferSize());
+    if (*viz_labels && vizLabels != NULL) memcpy(vizLabelsSM, vizLabels->getBuffer(), vizLabels->getBufferSize());
 
     screen->Unlock();
 }
 
-void VIZ_ScreenLevelMapUpdate(){
+void VIZ_ScreenLevelMapUpdate() {
     screen->Lock(true);
-    if(*viz_automap) VIZ_CopyBuffer(vizAutomapSM);
+    if (*viz_automap) VIZ_CopyBuffer(vizAutomapSM);
     screen->Unlock();
 }
 
-void VIZ_ScreenClose(){
-    if(vizDepthMap) delete vizDepthMap;
-    if(vizLabels) delete vizLabels;
+void VIZ_ScreenClose() {
+    if (vizDepthMap) delete vizDepthMap;
+    if (vizLabels) delete vizLabels;
 }
 
 void VIZ_AudioUpdate() {
@@ -305,9 +311,10 @@ void VIZ_AudioUpdate() {
     memmove(vizAudioSM, vizAudioSM + vizAudioSizePerTic, lastTicOffset);
     S_GetRender(vizAudioSM + lastTicOffset, vizAudioSamplesPerTic);
 
-    if (*viz_audio_tics > level.maptime){ // If map time is less than the audio buffer size, zero the rest of the buffer
+    if (*viz_audio_tics >
+        level.maptime) { // If map time is less than the audio buffer size, zero the rest of the buffer
         const size_t ticsToClear = *viz_audio_tics - level.maptime;
-        if(ticsToClear * vizAudioSizePerTic > vizAudioSize) {
+        if (ticsToClear * vizAudioSizePerTic > vizAudioSize) {
             VIZ_Error(VIZ_FUNC, "Tried to clear more audio buffer than its size.");
         }
         memset(vizAudioSM, 0, ticsToClear * vizAudioSizePerTic);

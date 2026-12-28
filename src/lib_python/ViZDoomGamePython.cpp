@@ -31,6 +31,7 @@
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace vizdoom {
     DoomGamePython::DoomGamePython() {
@@ -51,7 +52,7 @@ namespace vizdoom {
         return DoomGame::makeAction(action, tics);
     }
 
-    GameStatePython* DoomGamePython::getState() {
+    GameStatePython *DoomGamePython::getState() {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
         if (this->state == nullptr) return nullptr;
 
@@ -68,34 +69,39 @@ namespace vizdoom {
 
         if (this->state->screenBuffer != nullptr)
             this->pyState->screenBuffer = this->dataToNumpyArray(this->colorShape, this->state->screenBuffer->data());
-        else this->pyState->screenBuffer = pyb::none();
+        else
+            this->pyState->screenBuffer = pyb::none();
 
         if (this->state->audioBuffer != nullptr)
             this->pyState->audioBuffer = this->dataToNumpyArray(this->audioShape, this->state->audioBuffer->data());
-        else this->pyState->audioBuffer = pyb::none();
+        else
+            this->pyState->audioBuffer = pyb::none();
 
         if (this->state->depthBuffer != nullptr)
             this->pyState->depthBuffer = this->dataToNumpyArray(this->grayShape, this->state->depthBuffer->data());
-        else this->pyState->depthBuffer = pyb::none();
+        else
+            this->pyState->depthBuffer = pyb::none();
 
         if (this->state->labelsBuffer != nullptr) {
             this->pyState->labelsBuffer = this->dataToNumpyArray(this->grayShape, this->state->labelsBuffer->data());
 
             /* Update labels */
             this->pyState->labels = DoomGamePython::vectorToPyList<Label>(this->state->labels);
-        }  else {
+        } else {
             this->pyState->labelsBuffer = pyb::none();
             this->pyState->labels = pyb::none();
         }
 
         if (this->state->automapBuffer != nullptr)
             this->pyState->automapBuffer = this->dataToNumpyArray(this->colorShape, this->state->automapBuffer->data());
-        else this->pyState->automapBuffer = pyb::none();
+        else
+            this->pyState->automapBuffer = pyb::none();
 
         /* Update notifications buffer */
         if (this->doomController->isNotificationsEnabled())
             this->pyState->notificationsBuffer = pyb::str(this->state->notificationsBuffer);
-        else this->pyState->notificationsBuffer = pyb::none();
+        else
+            this->pyState->notificationsBuffer = pyb::none();
 
         /* Updates vars */
         if (!this->state->gameVariables.empty()) {
@@ -105,18 +111,19 @@ namespace vizdoom {
 
             // Python list version
             //this->pyState->gameVariables = DoomGamePython::vectorToPyList<double>(this->state->gameVariables);
-        }
-        else this->pyState->gameVariables = pyb::none();
+        } else
+            this->pyState->gameVariables = pyb::none();
 
         /* Update objects */
         if (this->isObjectsInfoEnabled()) {
             this->pyState->objects = DoomGamePython::vectorToPyList<Object>(this->state->objects);
-        } else this->pyState->objects = pyb::none();
+        } else
+            this->pyState->objects = pyb::none();
 
         /* Update sectors */
         if (this->isSectorsInfoEnabled()) {
             pyb::list pySectors;
-            for (auto& sector : this->state->sectors){
+            for (auto &sector : this->state->sectors) {
                 SectorPython pySector;
                 pySector.id = sector.id;
                 pySector.floorHeight = sector.floorHeight;
@@ -126,21 +133,22 @@ namespace vizdoom {
             }
             this->pyState->sectors = pySectors;
             //this->pyState->sectors = DoomGamePython::vectorToPyList<Sectors>(this->state->objects);
-        } else this->pyState->sectors = pyb::none();
+        } else
+            this->pyState->sectors = pyb::none();
 
         return this->pyState;
     }
 
-    ServerStatePython* DoomGamePython::getServerState() {
+    ServerStatePython *DoomGamePython::getServerState() {
         if (!this->isRunning()) throw ViZDoomIsNotRunningException();
-        ServerStatePython* pyServerState = new ServerStatePython();
+        ServerStatePython *pyServerState = new ServerStatePython();
 
         pyServerState->tic = this->serverState->tic;
         pyServerState->playerCount = this->serverState->playerCount;
 
-        pyb::list pyPlayersInGame, pyPlayersNames, pyPlayersFrags,
-                pyPlayersAfk, pyPlayersLastActionTic, pyPlayersLastKillTic;
-        for(int i = 0; i < MAX_PLAYERS; ++i) {
+        pyb::list pyPlayersInGame, pyPlayersNames, pyPlayersFrags, pyPlayersAfk, pyPlayersLastActionTic,
+            pyPlayersLastKillTic;
+        for (int i = 0; i < MAX_PLAYERS; ++i) {
             pyPlayersInGame.append(this->serverState->playersInGame[i]);
             pyPlayersNames.append(pyb::str(this->serverState->playersNames[i].c_str()));
             pyPlayersFrags.append(this->serverState->playersFrags[i]);
@@ -164,19 +172,17 @@ namespace vizdoom {
         return DoomGamePython::vectorToPyList(this->lastAction);
     }
 
-    pyb::list DoomGamePython::getAvailableButtons(){
-        return DoomGamePython::vectorToPyList(this->availableButtons);
-    }
+    pyb::list DoomGamePython::getAvailableButtons() { return DoomGamePython::vectorToPyList(this->availableButtons); }
 
-    void DoomGamePython::setAvailableButtons(pyb::list const &pyButtons){
+    void DoomGamePython::setAvailableButtons(pyb::list const &pyButtons) {
         DoomGame::setAvailableButtons(DoomGamePython::pyListToVector<Button>(pyButtons));
     }
 
-    pyb::list DoomGamePython::getAvailableGameVariables(){
+    pyb::list DoomGamePython::getAvailableGameVariables() {
         return DoomGamePython::vectorToPyList(this->availableGameVariables);
     }
 
-    void DoomGamePython::setAvailableGameVariables(pyb::list const &pyGameVariables){
+    void DoomGamePython::setAvailableGameVariables(pyb::list const &pyGameVariables) {
         DoomGame::setAvailableGameVariables(DoomGamePython::pyListToVector<GameVariable>(pyGameVariables));
     }
 
@@ -252,32 +258,33 @@ namespace vizdoom {
     }
 
     // These functions are wrapped for manual GIL management
-    void DoomGamePython::init(){
+    void DoomGamePython::init() {
         ReleaseGIL gil = ReleaseGIL();
         DoomGame::init();
     }
 
     void DoomGamePython::newEpisode(std::string filePath) {
-        ReleaseGIL gil = ReleaseGIL();  // this prevents the deadlock during the start of multiplayer game, if different Doom instances are started from different Python threads
-        DoomGame::newEpisode(filePath);
+        ReleaseGIL gil =
+            ReleaseGIL(); // this prevents the deadlock during the start of multiplayer game, if different Doom instances are started from different Python threads
+        DoomGame::newEpisode(std::move(filePath));
     }
 
-    void DoomGamePython::advanceAction(unsigned int tics, bool updateState){
+    void DoomGamePython::advanceAction(unsigned int tics, bool updateState) {
         ReleaseGIL gil = ReleaseGIL();
         DoomGame::advanceAction(tics, updateState);
     }
 
-    void DoomGamePython::respawnPlayer(){
+    void DoomGamePython::respawnPlayer() {
         ReleaseGIL gil = ReleaseGIL();
         DoomGame::respawnPlayer();
     }
 
-    void DoomGamePython::updateBuffersShapes(){
+    void DoomGamePython::updateBuffersShapes() {
         int channels = this->getScreenChannels();
         int width = this->getScreenWidth();
         int height = this->getScreenHeight();
 
-        switch(this->getScreenFormat()){
+        switch (this->getScreenFormat()) {
             case CRCGCB:
             case CBCGCR:
                 this->colorShape.resize(3);
@@ -303,43 +310,48 @@ namespace vizdoom {
         this->grayShape[0] = height;
         this->grayShape[1] = width;
 
-        this->audioShape[0] = this->getAudioSamplesPerTic() * this->getAudioBufferSize();
+        this->audioShape[0] = static_cast<pyb::ssize_t>(this->getAudioSamplesPerTic()) * this->getAudioBufferSize();
         this->audioShape[1] = 2;
     }
 
-
-    template<class T> pyb::list DoomGamePython::vectorToPyList(const std::vector<T>& vector){
+    template <class T> pyb::list DoomGamePython::vectorToPyList(const std::vector<T> &vector) {
         pyb::list pyList;
-        for (auto& i : vector) pyList.append(i);
+        for (auto &i : vector)
+            pyList.append(i);
         return pyList;
     }
 
-    template<class T> std::vector<T> DoomGamePython::pyListToVector(pyb::list const &pyList){
+    template <class T> std::vector<T> DoomGamePython::pyListToVector(pyb::list const &pyList) {
         size_t pyLen = pyb::len(pyList);
         std::vector<T> vector = std::vector<T>(pyLen);
-        for (size_t i = 0; i < pyLen; ++i) vector[i] = pyb::cast<T>(pyList[i]);
+        for (size_t i = 0; i < pyLen; ++i)
+            vector[i] = pyb::cast<T>(pyList[i]);
         return vector;
     }
 
-    template<class T> std::vector<T> DoomGamePython::pyArrayToVector(pyb::array_t<T> const &pyArray){
+    template <class T> std::vector<T> DoomGamePython::pyArrayToVector(pyb::array_t<T> const &pyArray) {
         if (pyArray.ndim() != 1)
             throw std::runtime_error("The number of dimensions larger than 1, the array should be 1D ndarray");
 
         size_t pyLen = pyArray.shape(0);
         std::vector<T> vector = std::vector<T>(pyLen);
-        for (size_t i = 0; i < pyLen; ++i) vector[i] = pyArray.at(i);
+        for (size_t i = 0; i < pyLen; ++i)
+            vector[i] = pyArray.at(i);
         return vector;
     }
 
-    template<typename T> std::vector<T> DoomGamePython::pyObjectToVector(pyb::object const &pyObject) {
-        if(pyb::isinstance<pyb::list>(pyObject) || pyb::isinstance<pyb::tuple>(pyObject))
+    template <typename T> std::vector<T> DoomGamePython::pyObjectToVector(pyb::object const &pyObject) {
+        if (pyb::isinstance<pyb::list>(pyObject) || pyb::isinstance<pyb::tuple>(pyObject))
             return pyListToVector<T>(pyObject);
-        else if(pyb::isinstance<pyb::array>(pyObject))
+        else if (pyb::isinstance<pyb::array>(pyObject))
             return pyArrayToVector<T>(pyObject);
-        else throw std::runtime_error("Unsupported type, should be list, tuple, or 1D ndarray of numeric or boolean values");
+        else
+            throw std::runtime_error(
+                "Unsupported type, should be list, tuple, or 1D ndarray of numeric or boolean values");
     }
 
-    template<class T> pyb::array_t<T> DoomGamePython::dataToNumpyArray(std::vector<pyb::ssize_t> dims, T *data){
+    template <class T>
+    pyb::array_t<T> DoomGamePython::dataToNumpyArray(const std::vector<pyb::ssize_t> &dims, T *data) {
         return pyb::array(dims, data);
     }
-}
+} // namespace vizdoom

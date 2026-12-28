@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_SYSTEM_H__
-#define __VIZ_SYSTEM_H__
+#ifndef VIZ_SYSTEM_H_
+#define VIZ_SYSTEM_H_
 
 void VIZ_InterruptionPoint();
 

@@ -22,11 +22,11 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZDOOM_CONTROLLER_H__
-#define __VIZDOOM_CONTROLLER_H__
+#ifndef VIZDOOM_CONTROLLER_H_
+#define VIZDOOM_CONTROLLER_H_
 
 #if _WIN32
-    #include <winsock2.h>
+#include <winsock2.h>
 #endif
 
 #include "ViZDoomTypes.h"
@@ -43,56 +43,53 @@
 
 namespace vizdoom {
 
-    namespace b         = boost;
+    namespace b = boost;
 #if BOOST_VERSION >= 106000
-    namespace bpl       = boost::placeholders;
+    namespace bpl = boost::placeholders;
 #endif
-    namespace ba        = boost::asio;
-    namespace bip       = boost::interprocess;
-    namespace br        = boost::random;
-    namespace bpr       = boost::process;
-    namespace bpri      = boost::process::initializers;
-
+    namespace ba = boost::asio;
+    namespace bip = boost::interprocess;
+    namespace br = boost::random;
+    namespace bpr = boost::process;
+    namespace bpri = boost::process::initializers;
 
 #define INSTANCE_ID_LENGTH 10
 
 /* Shared memory's settings */
-#define SM_NAME_BASE        "ViZDoomSM"
+#define SM_NAME_BASE "ViZDoomSM"
 
 /* Message queues' settings */
-#define MQ_CTR_NAME_BASE    "ViZDoomMQCtr"
-#define MQ_DOOM_NAME_BASE   "ViZDoomMQDoom"
+#define MQ_CTR_NAME_BASE "ViZDoomMQCtr"
+#define MQ_DOOM_NAME_BASE "ViZDoomMQDoom"
 
 /* Messages' codes */
-#define MSG_CODE_DOOM_DONE              11
-#define MSG_CODE_DOOM_CLOSE             12
-#define MSG_CODE_DOOM_ERROR             13
-#define MSG_CODE_DOOM_PROCESS_EXIT      14
+#define MSG_CODE_DOOM_DONE 11
+#define MSG_CODE_DOOM_CLOSE 12
+#define MSG_CODE_DOOM_ERROR 13
+#define MSG_CODE_DOOM_PROCESS_EXIT 14
 
-#define MSG_CODE_TIC                    21
-#define MSG_CODE_UPDATE                 22
-#define MSG_CODE_TIC_AND_UPDATE         23
-#define MSG_CODE_COMMAND                24
-#define MSG_CODE_CLOSE                  25
+#define MSG_CODE_TIC 21
+#define MSG_CODE_UPDATE 22
+#define MSG_CODE_TIC_AND_UPDATE 23
+#define MSG_CODE_COMMAND 24
+#define MSG_CODE_CLOSE 25
 
 /* OSes */
 #ifdef __linux__
-    #define OS_LINUX
-    #define OS_POSIX
+#define OS_LINUX
+#define OS_POSIX
 #elif _WIN32
-    #define OS_WIN
+#define OS_WIN
 #elif __APPLE__
-    #define OS_OSX
-    #define OS_POSIX
+#define OS_OSX
+#define OS_POSIX
 #endif
 
     class DoomController {
 
     public:
-
         DoomController();
         ~DoomController();
-
 
         /* Flow control */
         /*------------------------------------------------------------------------------------------------------------*/
@@ -106,7 +103,7 @@ namespace vizdoom {
         void restartMap(std::string demoPath = "");
         void respawnPlayer();
         bool isDoomRunning();
-        void sendCommand(std::string command);
+        void sendCommand(const std::string &command);
 
         void setTicrate(unsigned int ticrate);
         unsigned int getTicrate();
@@ -120,12 +117,11 @@ namespace vizdoom {
         void setInstanceSeed(unsigned int seed);
 
         std::string getMap();
-        void setMap(std::string map, std::string demoPath = "");
+        void setMap(const std::string &map, std::string demoPath = "");
         void playDemo(std::string demoPath, int player = 0);
 
-        void saveGame(std::string filePath);
-        void loadGame(std::string filePath);
-
+        void saveGame(const std::string &filePath);
+        void loadGame(const std::string &filePath);
 
         /* General game settings */
         /*------------------------------------------------------------------------------------------------------------*/
@@ -162,7 +158,6 @@ namespace vizdoom {
         void addCustomArg(std::string arg);
         void clearCustomArgs();
         std::vector<std::string> getCustomArgs();
-
 
         /* Rendering getters and setters */
         /*------------------------------------------------------------------------------------------------------------*/
@@ -263,7 +258,6 @@ namespace vizdoom {
         bool isRunDoomAsync();
         void setRunDoomAsync(bool set);
 
-
         /* GameState getters */
         /*------------------------------------------------------------------------------------------------------------*/
 
@@ -289,7 +283,7 @@ namespace vizdoom {
         int getHealth();
         int getArmor();
         bool isPlayerDead();
-        
+
         int getPlayerCount();
         bool isPlayerInGame(unsigned int playerNumber);
         int getPlayerFrags(unsigned int playerNumber);
@@ -299,7 +293,6 @@ namespace vizdoom {
         unsigned int getPlayerLastKillTic(unsigned int playerNumber);
 
     private:
-
         /* Flow */
         /*------------------------------------------------------------------------------------------------------------*/
 
@@ -330,22 +323,20 @@ namespace vizdoom {
         br::mt19937 instanceRng;
         std::string instanceId;
 
-
         /* Threads */
         /*------------------------------------------------------------------------------------------------------------*/
 
         b::thread *doomThread;
 
-        #ifdef OS_POSIX
-            pid_t doomProcessPid;
-        #endif
+#ifdef OS_POSIX
+        pid_t doomProcessPid;
+#endif
 
         /* Message queues */
         /*------------------------------------------------------------------------------------------------------------*/
 
         MessageQueue *MQDoom;
         MessageQueue *MQController;
-
 
         /* Shared memory */
         /*------------------------------------------------------------------------------------------------------------*/
@@ -418,6 +409,6 @@ namespace vizdoom {
         std::vector<std::string> doomArgs;
     };
 
-}
+} // namespace vizdoom
 
 #endif

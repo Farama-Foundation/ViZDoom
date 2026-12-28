@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_MESSAGE_QUEUE_H__
-#define __VIZ_MESSAGE_QUEUE_H__
+#ifndef VIZ_MESSAGE_QUEUE_H_
+#define VIZ_MESSAGE_QUEUE_H_
 
 #include <boost/interprocess/ipc/message_queue.hpp>
 
@@ -48,15 +48,14 @@ extern bip::message_queue *vizMQDoom;
 #define VIZ_MSG_CODE_CLOSE 25
 #define VIZ_MSG_CODE_ERROR 26
 
-
-struct VIZMessage{
+struct VIZMessage {
     uint8_t code;
     char command[VIZ_MQ_MAX_CMD_LEN];
 };
 
-void VIZ_MQInit(const char * id);
+void VIZ_MQInit(const char *id);
 
-void VIZ_MQSend(uint8_t code, const char * command = nullptr);
+void VIZ_MQSend(uint8_t code, const char *command = nullptr);
 void VIZ_MQReceive(void *msg);
 bool VIZ_MQTryReceive(void *msg);
 

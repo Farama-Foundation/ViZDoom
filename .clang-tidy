@@ -1,0 +1,18 @@
+# Preserve public enum widths, shared-memory layout and string-based exceptions.
+# The engine mixes numeric types and reseeds generators for reproducible episodes.
+Checks: >
+  -*,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-copy-constructor-throws,
+  -bugprone-narrowing-conversions,
+  -bugprone-random-generator-seed,
+  -bugprone-throwing-static-initialization,
+  performance-*,
+  -performance-enum-size,
+  -performance-type-promotion-in-math-fn
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|/)(include/ViZDoom[^/]*|src/lib(_python)?/[^/]+|src/vizdoom/src/viz_[^/]+|examples/cpp/[^/]+)\.(h|hpp|hh|hxx)$'
+ExcludeHeaderFilterRegex: '/(ViZDoomMethodsDocstrings|ViZDoomVersion|viz_doom_classes|viz_version)\.h$'

@@ -21,8 +21,8 @@
  THE SOFTWARE.
 */
 
-#ifndef __VIZ_GAME_H__
-#define __VIZ_GAME_H__
+#ifndef VIZ_GAME_H_
+#define VIZ_GAME_H_
 
 #include <string>
 
@@ -44,7 +44,7 @@
 
 // Notification buffer
 
-struct VIZTicNotifications{
+struct VIZTicNotifications {
     int gametic;
     std::vector<std::string> messages;
 };
@@ -54,7 +54,7 @@ extern std::vector<VIZTicNotifications> vizNotifications;
 void VIZ_LogNotification(int gametic, const char *message);
 
 // Player logger
-struct VIZPlayerLogger{
+struct VIZPlayerLogger {
     int dmgCount;
     int dmgTaken;
     int hitCount;
@@ -63,11 +63,9 @@ struct VIZPlayerLogger{
     int selfInflictedDamege;
     int selfHitCount;
 
-    VIZPlayerLogger(){
-        this->reset();
-    };
+    VIZPlayerLogger() { this->reset(); };
 
-    void reset(){
+    void reset() {
         this->dmgCount = 0;
         this->dmgTaken = 0;
         this->hitCount = 0;
@@ -84,7 +82,7 @@ extern VIZPlayerLogger vizPlayerLogger[VIZ_MAX_PLAYERS];
 void VIZ_LogDmg(AActor *target, AActor *inflictor, AActor *source, int damage);
 
 // All these structures should reflect structures in src/lib/ViZDoomSharedMemory.h
-struct VIZLabel{
+struct VIZLabel {
     BYTE value;
     unsigned int position[2];
     unsigned int size[2];
@@ -95,7 +93,7 @@ struct VIZLabel{
     char objectCategory[VIZ_MAX_NAME_LEN];
 };
 
-struct VIZObject{
+struct VIZObject {
     unsigned int id;
     int sectorId;
     double position[9];
@@ -103,7 +101,7 @@ struct VIZObject{
     char name[VIZ_MAX_NAME_LEN];
 };
 
-struct VIZSector{
+struct VIZSector {
     unsigned int id;
     double floorHeight;
     double ceilingHeight;
@@ -111,13 +109,13 @@ struct VIZSector{
     unsigned int lines[VIZ_MAX_SECTOR_LINES];
 };
 
-struct VIZLine{
+struct VIZLine {
     double position[4];
     //int frontSector, backSector;
     bool isBlocking;
 };
 
-struct VIZGameState{
+struct VIZGameState {
     // VERSION
     unsigned int VERSION;
     char VERSION_STR[16];
@@ -231,12 +229,10 @@ struct VIZGameState{
     int PLAYER_DAMAGECOUNT;
     int PLAYER_DAMAGE_TAKEN;
 
-    
     // TEXT CONSOLE LOG
     unsigned int NOTIFICATIONS_TEXT_SIZE;
     char NOTIFICATIONS_TEXT[VIZ_MAX_NOTIFICATIONS_CHARS];
 };
-
 
 void VIZ_GameStateInit();
 

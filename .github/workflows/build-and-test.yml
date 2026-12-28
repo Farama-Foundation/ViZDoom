@@ -72,6 +72,7 @@ jobs:
         cmake --version
         cmake -DBUILD_PYTHON=ON .
         rm -rf CMakeCache.txt
+        cmake -S examples/cpp -B "$RUNNER_TEMP/vizdoom-examples"
 
     - name: Pip install
       run: |
