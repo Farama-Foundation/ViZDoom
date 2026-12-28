@@ -243,6 +243,7 @@ Returns the number of available [`Button`](enums.md#vizdoom.Button) s.
 ### set_button_max_value(self: [vizdoom.DoomGame](#vizdoom.DoomGame), button: [vizdoom.Button](enums.md#vizdoom.Button), max_value: SupportsFloat) → None
 
 Sets the maximum allowed absolute value for the specified [`Button`](enums.md#vizdoom.Button).
+Actions beyond the positive or negative limit produce the same input as an action exactly at that limit.
 Setting the maximum value to 0 results in no constraint at all (infinity).
 This method makes sense only for delta buttons.
 The constraints limit applies in all Modes.

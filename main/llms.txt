@@ -5,7 +5,7 @@
 Key points for using ViZDoom:
 
 - Install with `pip install vizdoom` (wheels for Linux, macOS and Windows; building from source needs CMake, Boost and SDL2).
-- Gymnasium environments are registered by importing the wrapper: `import gymnasium; from vizdoom import gymnasium_wrapper; env = gymnasium.make("VizdoomBasic-v1")`. IDs include `VizdoomBasic-v1`, `VizdoomDeadlyCorridor-v1`, `VizdoomDefendCenter-v1`, `VizdoomHealthGathering-v1`, `VizdoomMyWayHome-v1` and `VizdoomDeathmatch-v1`. Each has a `-MultiBinary` variant (e.g., `VizdoomBasic-MultiBinary-v1`) that lets the agent press several buttons at once, which is recommended.
+- Gymnasium environments are registered by importing the wrapper: `import gymnasium; from vizdoom import gymnasium_wrapper; env = gymnasium.make("VizdoomBasic-v1")`. IDs include `VizdoomBasic-v1`, `VizdoomDeadlyCorridor-v1`, `VizdoomDefendCenter-v1`, `VizdoomHealthGathering-v1`, `VizdoomMyWayHome-v1` and `VizdoomDeathmatch-v2`. Each has a `-MultiBinary` variant (e.g., `VizdoomBasic-MultiBinary-v1`) that lets the agent press several buttons at once, which is recommended.
 - The native Python API is the `vizdoom.DoomGame` class: `game = vzd.DoomGame(); game.load_config(os.path.join(vzd.scenarios_path, "basic.cfg")); game.init()`. It mirrors the C++ API, using `snake_case` instead of `camelCase`.
 - Scenarios are `.wad` maps with `.cfg` configuration files, and can be created with Doom map editors such as SLADE.
 
