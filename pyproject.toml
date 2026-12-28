@@ -17,6 +17,8 @@ cache-keys = [
     { file = "src/**/*.h" },
     { file = "src/**/*.hpp" },
     { file = "src/**/*.c" },
+    { file = "gymnasium_wrapper/**/*.py" },
+    { file = "pettingzoo_wrapper/**/*.py" },
 ]
 
 [tool.isort]

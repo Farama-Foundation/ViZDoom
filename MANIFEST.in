@@ -1,6 +1,7 @@
 recursive-include cmake_modules *cmake *.in
 recursive-include include *.h
 recursive-include gymnasium_wrapper *
+recursive-include pettingzoo_wrapper *.py *.md
 include scripts/repair_macos_wheel.py
 recursive-include scenarios *.wad *.cfg
 recursive-include src *

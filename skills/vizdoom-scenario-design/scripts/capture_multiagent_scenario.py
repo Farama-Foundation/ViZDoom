@@ -7,7 +7,7 @@ the scenario can be a ``.cfg`` path or a scenario name (looked up in
 is taken from the cfg's ``doom_scenario_path`` (or ``--wad``).
 
 Every player runs in its own process with the training game setup
-(``vizdoom.pettingzoo_wrapper.base_env_common.configure_doom_game``), plays a
+(``vizdoom.pettingzoo_wrapper.core.base_env.configure_doom_game``), plays a
 seeded scripted policy for T steps and saves its egocentric screen, pose,
 notifications and audio buffer; the map lines (plus pits and gates for UDMF maps)
 are read from the WAD.
@@ -99,8 +99,10 @@ def player(idx, args, queue):
     # own process group, so the parent can stop the engine processes this player starts
     os.setpgrp()
     import vizdoom as vzd
-    from vizdoom.pettingzoo_wrapper.base_env_common import configure_doom_game
+    from vizdoom.pettingzoo_wrapper.core.base_env import configure_doom_game
+    from vizdoom.pettingzoo_wrapper.scenarios import SCENARIOS
 
+    spec = SCENARIOS.get(Path(args.cfg).stem.lower())
     game = configure_doom_game(
         config_path=str(args.cfg),
         resolution=args.resolution,
@@ -114,6 +116,7 @@ def player(idx, args, queue):
         port=args.port,
         netmode=0,
         agent_idx=idx,
+        player_colorsets=None if spec is None else spec.player_colorsets,
     )
     for var in (
         vzd.GameVariable.POSITION_X,

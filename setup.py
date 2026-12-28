@@ -42,7 +42,6 @@ package_data = [
     "vizdoom.pyi",
     "py.typed",
     "bots.cfg",
-    "deathmatch_eval_bots.cfg",
     "freedoom1.wad",
     "freedoom2.wad",
     "vizdoom.pk3",
@@ -51,9 +50,22 @@ package_data = [
 
 # Add subpackages
 def add_subpackage(dir_path):
-    shutil.copytree(dir_path, os.path.join(package_path, dir_path))
+    dest = os.path.join(package_path, dir_path)
+    shutil.copytree(
+        dir_path,
+        dest,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"),
+    )
     packages.append(f"vizdoom.{dir_path}")
     package_data.append(f"{dir_path}/*")
+    for root, dirs, _ in os.walk(dest):
+        dirs.sort()
+        for subdir in dirs:
+            sub_abs = os.path.join(root, subdir)
+            if os.path.isfile(os.path.join(sub_abs, "__init__.py")):
+                rel = os.path.relpath(sub_abs, package_path)
+                packages.append(f"vizdoom.{rel.replace(os.sep, '.')}")
+                package_data.append(f"{rel.replace(os.sep, '/')}/*")
 
 
 add_subpackage("scenarios")
@@ -255,6 +267,7 @@ setup(
     author="Marek Wydmuch, Michał Kempka, Wojciech Jaśkowski, Farama Foundation, and the respective contributors",
     author_email="mwydmuch@cs.put.poznan.pl",
     extras_require={
+        "pettingzoo": ["pettingzoo>=1.24.0"],
         "test": ["pytest", "pytest-xdist", "pytest-timeout", "psutil"],
         "dev": [
             "pytest",
