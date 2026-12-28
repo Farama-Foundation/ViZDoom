@@ -1,4 +1,4 @@
-"""Boundary, contract, and round-trip checks for paper_repro/."""
+"""Boundary, contract, and round-trip checks for experiments/."""
 
 import ast
 import json
@@ -18,7 +18,7 @@ from vizdoom import Button
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PAPER_REPRO_DIR = REPO_ROOT / "paper_repro"
+PAPER_REPRO_DIR = REPO_ROOT / "experiments"
 PETTINGZOO_DIR = REPO_ROOT / "pettingzoo_wrapper"
 EXAMPLES_DIR = REPO_ROOT / "examples" / "python"
 MOVED_EVAL_MODULES = frozenset(
@@ -59,7 +59,7 @@ FORBIDDEN_CORE_DEPS = frozenset(
 )
 PERSONAL_PATH_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+/")
 
-# Exact Appendix Table (tab:ma_hparams) expectations for paper_repro/train.sh.
+# Exact Appendix Table (tab:ma_hparams) expectations for experiments/train.sh.
 PAPER_HPARAMS = {
     "multi_duel": {
         "algo": "ippo",
@@ -147,8 +147,8 @@ def _iter_python_files(root: Path):
 
 
 def _known_training_flags() -> set[str]:
-    """Extract all --flag names accepted by paper_repro/pettingzoo_learning.py."""
-    source = (REPO_ROOT / "paper_repro/pettingzoo_learning.py").read_text(
+    """Extract all --flag names accepted by experiments/pettingzoo_learning.py."""
+    source = (REPO_ROOT / "experiments/pettingzoo_learning.py").read_text(
         encoding="utf-8"
     )
     tree = ast.parse(source)
@@ -174,7 +174,7 @@ def _known_training_flags() -> set[str]:
     return flags
 
 
-def test_pettingzoo_wrapper_does_not_import_paper_repro_or_moved_evals():
+def test_pettingzoo_wrapper_does_not_import_experiments_or_moved_evals():
     """Core wrapper must stay independent of paper code, moved modules, and heavy ML deps."""
     for path in _iter_python_files(PETTINGZOO_DIR):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -183,7 +183,7 @@ def test_pettingzoo_wrapper_does_not_import_paper_repro_or_moved_evals():
                 for alias in node.names:
                     top = alias.name.split(".", 1)[0]
                     leaf = alias.name.rsplit(".", 1)[-1]
-                    assert top != "paper_repro", f"{path} imports {alias.name}"
+                    assert top != "experiments", f"{path} imports {alias.name}"
                     assert (
                         top not in FORBIDDEN_CORE_DEPS
                     ), f"{path} imports heavy dep {alias.name}"
@@ -194,7 +194,7 @@ def test_pettingzoo_wrapper_does_not_import_paper_repro_or_moved_evals():
                 if node.module:
                     top = node.module.split(".", 1)[0]
                     leaf = node.module.rsplit(".", 1)[-1]
-                    assert top != "paper_repro", f"{path} imports from {node.module}"
+                    assert top != "experiments", f"{path} imports from {node.module}"
                     assert (
                         top not in FORBIDDEN_CORE_DEPS
                     ), f"{path} imports heavy dep from {node.module}"
@@ -207,21 +207,21 @@ def test_pettingzoo_wrapper_does_not_import_paper_repro_or_moved_evals():
                     ), f"{path} imports moved module {alias.name}"
 
 
-def test_examples_and_paper_repro_import_hygiene():
-    """Examples must not import paper_repro or bare pettingzoo_wrapper; paper_repro uses vizdoom.pettingzoo_wrapper."""
+def test_examples_and_experiments_import_hygiene():
+    """Examples must not import experiments or bare pettingzoo_wrapper; experiments uses vizdoom.pettingzoo_wrapper."""
     for path in _iter_python_files(EXAMPLES_DIR):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".", 1)[0]
-                    assert top != "paper_repro", f"{path} imports {alias.name}"
+                    assert top != "experiments", f"{path} imports {alias.name}"
                     assert (
                         top != "pettingzoo_wrapper"
                     ), f"{path} uses bare import {alias.name}; use vizdoom.pettingzoo_wrapper"
             elif isinstance(node, ast.ImportFrom) and node.module:
                 top = node.module.split(".", 1)[0]
-                assert top != "paper_repro", f"{path} imports from {node.module}"
+                assert top != "experiments", f"{path} imports from {node.module}"
                 assert (
                     top != "pettingzoo_wrapper"
                 ), f"{path} uses bare import {node.module}; use vizdoom.pettingzoo_wrapper"
@@ -240,13 +240,13 @@ def test_examples_and_paper_repro_import_hygiene():
                 ), f"{path} uses bare import {node.module}"
 
 
-def test_paper_repro_hygiene_no_wads_stale_imports_or_personal_paths():
-    """All paper_repro modules parse cleanly with no WAD bloat, stale imports, or user paths."""
+def test_experiments_hygiene_no_wads_stale_imports_or_personal_paths():
+    """All experiments modules parse cleanly with no WAD bloat, stale imports, or user paths."""
     assert not list(
         PAPER_REPRO_DIR.rglob("*.wad")
-    ), "Pre-baked WAD files must not be stored in paper_repro/"
+    ), "Pre-baked WAD files must not be stored in experiments/"
     files = _iter_python_files(PAPER_REPRO_DIR)
-    assert files, "paper_repro/ should contain Python modules"
+    assert files, "experiments/ should contain Python modules"
     for path in files:
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
@@ -272,7 +272,7 @@ def test_train_script_matches_paper_table_and_cli_flags(scenario):
         pytest.skip("bash not available on this platform")
     script = PAPER_REPRO_DIR / "train.sh"
     if os.name != "nt":
-        assert os.access(script, os.X_OK), "paper_repro/train.sh must be executable"
+        assert os.access(script, os.X_OK), "experiments/train.sh must be executable"
     env = dict(os.environ, DRY_RUN="1", SEEDS="42 43")
     result = subprocess.run(
         [bash, str(script), scenario],
@@ -290,7 +290,7 @@ def test_train_script_matches_paper_table_and_cli_flags(scenario):
     expected = PAPER_HPARAMS[scenario]
     for seed, line in zip(("42", "43"), lines):
         tokens = shlex.split(line)
-        assert "-m" in tokens and "paper_repro.pettingzoo_learning" in tokens
+        assert "-m" in tokens and "experiments.pettingzoo_learning" in tokens
         parsed: dict[str, str | bool] = {}
         i = 0
         while i < len(tokens):
@@ -321,7 +321,7 @@ def test_train_script_matches_paper_table_and_cli_flags(scenario):
 def test_hide_and_seek_wad_reproduces_lumps(monkeypatch):
     """WAD builder reproduces committed TEXTMAP, DECORATE, and SCRIPTS lumps without acc."""
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.wad import build_multi_duel_hide_and_seek_wad as builder
+    from experiments.wad import build_multi_duel_hide_and_seek_wad as builder
 
     src_lumps = dict(builder.read_lumps(builder.SOURCE_WAD))
     tgt_lumps = dict(builder.read_lumps(builder.TARGET_WAD))
@@ -336,9 +336,9 @@ def test_hide_and_seek_wad_reproduces_lumps(monkeypatch):
 def test_evaluator_cli_defaults_and_failure_contracts(monkeypatch):
     """Paper defaults are encoded in CLI parsers and failure conditions return non-zero."""
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro import duel_validity_eval as duel_eval
-    from paper_repro import evaluate_simple_tag_audio as tag_eval
-    from paper_repro import simple_communication_eval as comm_eval
+    from experiments import duel_validity_eval as duel_eval
+    from experiments import evaluate_simple_tag_audio as tag_eval
+    from experiments import simple_communication_eval as comm_eval
 
     duel_args = duel_eval.build_parser().parse_args(["dummy_exp"])
     assert duel_args.episodes == 200
@@ -379,7 +379,7 @@ def test_evaluator_cli_defaults_and_failure_contracts(monkeypatch):
     ],
 )
 def test_direct_script_cli_help_runs_cleanly(script_name):
-    """Scripts documented as `python paper_repro/<file>.py` work without -m."""
+    """Scripts documented as `python experiments/<file>.py` work without -m."""
     result = subprocess.run(
         [sys.executable, str(PAPER_REPRO_DIR / script_name), "--help"],
         cwd=REPO_ROOT,
@@ -393,7 +393,7 @@ def test_direct_script_cli_help_runs_cleanly(script_name):
 def test_markdown_parsers_match_paper_semantics(tmp_path, monkeypatch):
     """Legacy Markdown report parsers remain tested and exclude draws from HnS survival."""
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.aggregate_multiagent_5seed import load_duel_seed, load_hns_seed
+    from experiments.aggregate_multiagent_5seed import load_duel_seed, load_hns_seed
 
     duel_md = tmp_path / "duel.md"
     duel_md.write_text(
@@ -426,8 +426,8 @@ def test_aggregate_and_plot_roundtrip_from_evaluator_json(tmp_path, monkeypatch)
     matplotlib.use("Agg")
     monkeypatch.syspath_prepend(str(REPO_ROOT))
 
-    from paper_repro import aggregate_multiagent_5seed as agg
-    from paper_repro import plot_multiagent_results as plotter
+    from experiments import aggregate_multiagent_5seed as agg
+    from experiments import plot_multiagent_results as plotter
 
     results = tmp_path / "results"
     (results / "5seed").mkdir(parents=True)
@@ -616,7 +616,7 @@ def test_aggregate_and_plot_roundtrip_from_evaluator_json(tmp_path, monkeypatch)
 
 def test_aggregate_tag_audio_rejects_censored_episodes(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.aggregate_multiagent_5seed import aggregate_tag_audio
+    from experiments.aggregate_multiagent_5seed import aggregate_tag_audio
 
     seed_dir = tmp_path / "seed42"
     for abl in ("intact", "muted", "shuffled", "blind", "blind_muted"):
@@ -631,8 +631,8 @@ def test_aggregate_tag_audio_rejects_censored_episodes(tmp_path, monkeypatch):
 
 def test_bot_eval_defaults_schedule_and_profile_path(monkeypatch):
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.marl.bot_eval_duel import resolve_profile_path
-    from paper_repro.marl.bot_eval_types import (
+    from experiments.marl.bot_eval_duel import resolve_profile_path
+    from experiments.marl.bot_eval_types import (
         TRAINING_RESPAWN_DELAY,
         BotEvalConfig,
         EpisodeResult,
@@ -679,8 +679,8 @@ def test_human_policy_duel_metrics_and_controls(monkeypatch):
     from unittest.mock import Mock
 
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.marl.bot_eval_types import EpisodeResult
-    from paper_repro.marl.human_policy_duel import (
+    from experiments.marl.bot_eval_types import EpisodeResult
+    from experiments.marl.human_policy_duel import (
         HUMAN_BUTTONS,
         HUMAN_CONTROL_ARGS,
         HUMAN_CONTROL_COMMANDS,
@@ -731,8 +731,8 @@ def test_oracle_packs_buttons_into_discrete_bitmask(monkeypatch):
     import numpy as np
 
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.marl.oracle_base import BaseOracle
-    from paper_repro.marl.oracle_health_gathering import HealthGatheringOracle
+    from experiments.marl.oracle_base import BaseOracle
+    from experiments.marl.oracle_health_gathering import HealthGatheringOracle
     from vizdoom import Button
 
     assert BaseOracle.to_discrete(np.asarray([0.0, 0.0, 0.0])) == 0
@@ -751,7 +751,7 @@ def test_compat_unpickler_remaps_legacy_paths_and_aliases(monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.marl.bot_eval_policy import (
+    from experiments.marl.bot_eval_policy import (
         _normalize_loaded_task,
         _remap_legacy_class,
     )
@@ -759,21 +759,25 @@ def test_compat_unpickler_remaps_legacy_paths_and_aliases(monkeypatch):
     assert _remap_legacy_class(
         "pettingzoo_wrapper.bot_eval_types", "BotEvalConfig"
     ) == (
-        "paper_repro.marl.bot_eval_types",
+        "experiments.marl.bot_eval_types",
         "BotEvalConfig",
     )
     assert _remap_legacy_class(
         "vizdoom.pettingzoo_wrapper.audio_visual_models", "AudioVisualCnnConfig"
-    ) == ("paper_repro.marl.audio_visual_models", "AudioVisualCnnConfig")
+    ) == ("experiments.marl.audio_visual_models", "AudioVisualCnnConfig")
     assert _remap_legacy_class(
         "examples.python.pettingzoo_learning", "VizdoomTask"
     ) == (
-        "paper_repro.marl.training",
+        "experiments.marl.training",
         "VizdoomTask",
     )
     assert _remap_legacy_class("__main__", "ByteObsCnnConfig") == (
-        "paper_repro.marl.training",
+        "experiments.marl.training",
         "ByteObsCnnConfig",
+    )
+    assert _remap_legacy_class("paper_repro.marl.training", "VizdoomTask") == (
+        "experiments.marl.training",
+        "VizdoomTask",
     )
     assert _remap_legacy_class("__main__", "UnrelatedClass") == (
         "__main__",
@@ -797,7 +801,7 @@ def test_evaluate_simple_tag_audio_load_bundle_with_torchrl_specs(monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro import evaluate_simple_tag_audio as tag_eval
+    from experiments import evaluate_simple_tag_audio as tag_eval
     from vizdoom import Button
 
     for spec, expected_continuous in (
@@ -818,7 +822,7 @@ def test_evaluate_simple_tag_audio_load_bundle_with_torchrl_specs(monkeypatch):
             policy=torch.nn.Linear(1, 1),
         )
         monkeypatch.setattr(
-            "paper_repro.marl.bot_eval_policy.load_bot_eval_experiment",
+            "experiments.marl.bot_eval_policy.load_bot_eval_experiment",
             lambda _ckpt, _e=fake_exp: _e,
         )
         bundle = tag_eval.load_bundle("dummy.pt", device="cpu")
@@ -828,9 +832,9 @@ def test_evaluate_simple_tag_audio_load_bundle_with_torchrl_specs(monkeypatch):
 @pytest.mark.parametrize(
     "cmd",
     [
-        [sys.executable, "-m", "paper_repro.pettingzoo_learning", "--help"],
-        [sys.executable, "-m", "paper_repro.duel_validity_eval", "--help"],
-        [sys.executable, "-m", "paper_repro.simple_communication_eval", "--help"],
+        [sys.executable, "-m", "experiments.pettingzoo_learning", "--help"],
+        [sys.executable, "-m", "experiments.duel_validity_eval", "--help"],
+        [sys.executable, "-m", "experiments.simple_communication_eval", "--help"],
         [
             sys.executable,
             str(REPO_ROOT / "examples/python/multi-agent/pettingzoo_instance.py"),
@@ -1167,7 +1171,7 @@ def test_pettingzoo_wrapper_subpackage_layer_boundaries():
 def paper_envs(monkeypatch):
     pytest.importorskip("pettingzoo")
     monkeypatch.syspath_prepend(str(REPO_ROOT))
-    from paper_repro.marl import envs
+    from experiments.marl import envs
 
     return envs
 
@@ -1215,7 +1219,7 @@ def _duel_info(frags=0, deaths=0, damage=0, taken=0, ammo=50):
 
 
 def test_recovery_discards_stale_deltas_before_info_filter(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
 
     agents = ("agent_0", "agent_1")
     before = {agent: _duel_info(frags=3, ammo=10) for agent in agents}
@@ -1234,7 +1238,7 @@ def test_recovery_discards_stale_deltas_before_info_filter(paper_envs):
 
 
 def test_deathmatch_reward_is_zero_sum_for_a_frag_and_charges_ammo(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
 
     idle = _duel_info()
     env = _ScriptedDuelEnv(
@@ -1276,7 +1280,7 @@ def test_deathmatch_reward_is_zero_sum_for_a_frag_and_charges_ammo(paper_envs):
 
 
 def test_deathmatch_reward_penalizes_suicides_and_ignores_counter_resets(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
 
     idle = _duel_info()
     env = _ScriptedDuelEnv(
@@ -1301,7 +1305,7 @@ def test_deathmatch_reward_penalizes_suicides_and_ignores_counter_resets(paper_e
 
 
 def test_deathmatch_reward_does_not_bill_the_respawn_frame_as_ammo_spent(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
 
     idle = _duel_info(ammo=47)
     env = _ScriptedDuelEnv(
@@ -1330,7 +1334,7 @@ def test_deathmatch_reward_does_not_bill_the_respawn_frame_as_ammo_spent(paper_e
 
 
 def test_deathmatch_reward_works_without_ammo_variable(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
 
     idle = {k: v for k, v in _duel_info().items() if k != "SELECTED_WEAPON_AMMO"}
     hit = dict(idle, DAMAGECOUNT=10.0)
@@ -1399,7 +1403,7 @@ def _hs_pair(shooter, hider):
 def test_hide_and_seek_round_outcome_is_zero_sum_with_damage_and_yaw_shaping(
     paper_envs,
 ):
-    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
 
     gamma, yaw_scale, dmg = 0.99, 0.05, 0.0025
     env = _ScriptedRoundEnv(
@@ -1449,7 +1453,7 @@ def test_hide_and_seek_round_outcome_is_zero_sum_with_damage_and_yaw_shaping(
 
 
 def test_hide_and_seek_budget_flag_ends_round_as_hider_escape(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
 
     idle = _hs_info(yaw_mdeg=0)
     env = _ScriptedRoundEnv(
@@ -1473,7 +1477,7 @@ def test_hide_and_seek_budget_flag_ends_round_as_hider_escape(paper_envs):
 def test_hide_and_seek_timeout_is_hider_escape_and_shooter_death_is_hider_win(
     paper_envs,
 ):
-    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
 
     idle = _hs_info(yaw_mdeg=0)
     env = _ScriptedRoundEnv(
@@ -1499,7 +1503,7 @@ def test_hide_and_seek_timeout_is_hider_escape_and_shooter_death_is_hider_win(
 
 
 def test_hide_and_seek_rerolls_a_reset_with_a_telefragged_player(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
 
     stomped = _hs_pair(_hs_info(deaths=1, dead=1, taken=100), _hs_info(damage=100))
     clean = _hs_pair(_hs_info(), _hs_info(ammo=0))
@@ -1518,7 +1522,7 @@ def test_hide_and_seek_rerolls_a_reset_with_a_telefragged_player(paper_envs):
 def test_hide_and_seek_pit_death_is_hider_suicide_and_pit_damage_is_not_shaped(
     paper_envs,
 ):
-    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
 
     idle = _hs_info(yaw_mdeg=0)
     env = _ScriptedRoundEnv(
@@ -1535,7 +1539,7 @@ def test_hide_and_seek_pit_death_is_hider_suicide_and_pit_damage_is_not_shaped(
 
 
 def test_hide_and_seek_falls_back_to_ammo_drop_without_acs_counter(paper_envs):
-    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
 
     def bare(ammo, deaths=0):
         return {"DEATHCOUNT": float(deaths), "SELECTED_WEAPON_AMMO": float(ammo)}
@@ -1598,7 +1602,7 @@ class _ScriptedInfoEnv:
 
 
 def test_vector_obs_adds_vector_next_to_the_image_observation(paper_envs):
-    from paper_repro.marl.envs.modalities.vector import (
+    from experiments.marl.envs.modalities.vector import (
         SCENARIO_VECTOR_OBS,
         VectorStateObservationWrapper,
     )
@@ -1629,7 +1633,7 @@ def test_vector_obs_adds_vector_next_to_the_image_observation(paper_envs):
 
 
 def test_vector_obs_keeps_existing_dict_observation_keys(paper_envs):
-    from paper_repro.marl.envs.modalities.vector import (
+    from experiments.marl.envs.modalities.vector import (
         SCENARIO_VECTOR_OBS,
         VectorStateObservationWrapper,
     )
@@ -1661,7 +1665,7 @@ def test_vector_obs_keeps_existing_dict_observation_keys(paper_envs):
 def test_shared_reward_pools_rewards_and_keeps_individual_reward(
     paper_envs, agg, expected
 ):
-    from paper_repro.marl.envs.wrappers.rewards import SharedRewardWrapper
+    from experiments.marl.envs.wrappers.rewards import SharedRewardWrapper
 
     env = SharedRewardWrapper(
         _ScriptedInfoEnv(
@@ -1718,7 +1722,7 @@ def test_health_gathering_vector_obs_with_continuous_actions(paper_envs):
 
 
 def test_vector_obs_caches_observation_space_identity(paper_envs):
-    from paper_repro.marl.envs.modalities.vector import (
+    from experiments.marl.envs.modalities.vector import (
         VectorObsSpec,
         VectorStateObservationWrapper,
     )
@@ -1741,11 +1745,11 @@ def test_vector_obs_caches_observation_space_identity(paper_envs):
 
 
 def test_passive_wrappers_retire_agents_and_preserve_terminal_rewards(paper_envs):
-    from paper_repro.marl.envs.modalities.vector import (
+    from experiments.marl.envs.modalities.vector import (
         VectorObsSpec,
         VectorStateObservationWrapper,
     )
-    from paper_repro.marl.envs.wrappers.rewards import (
+    from experiments.marl.envs.wrappers.rewards import (
         DeathmatchRewardWrapper,
         SharedRewardWrapper,
     )
@@ -1833,9 +1837,9 @@ def test_passive_wrappers_retire_agents_and_preserve_terminal_rewards(paper_envs
 def test_communication_wrapper_sanitizes_hidden_vars_in_info_and_reset_info(
     paper_envs, evaluation
 ):
-    from paper_repro.marl.communication_eval_wrapper import CommunicationEvalWrapper
-    from paper_repro.marl.envs.modalities.communication import CommunicationWrapper
-    from paper_repro.marl.envs.modalities.vector import (
+    from experiments.marl.communication_eval_wrapper import CommunicationEvalWrapper
+    from experiments.marl.envs.modalities.communication import CommunicationWrapper
+    from experiments.marl.envs.modalities.vector import (
         VectorObsSpec,
         VectorStateObservationWrapper,
     )
@@ -1945,7 +1949,7 @@ def test_communication_wrapper_sanitizes_hidden_vars_in_info_and_reset_info(
 def test_spectrogram_preserves_frame_and_agent_order(paper_envs, monkeypatch, stack):
     from unittest.mock import Mock
 
-    from paper_repro.marl.envs.modalities import audio
+    from experiments.marl.envs.modalities import audio
 
     stereo_spectrogram = audio.stereo_spectrogram
     transform = Mock(wraps=stereo_spectrogram)
@@ -2054,11 +2058,11 @@ def test_spectrogram_preserves_frame_and_agent_order(paper_envs, monkeypatch, st
 def test_legacy_env_pickle_globals(paper_envs, prefix, module, name):
     import io
 
-    from paper_repro.marl.bot_eval_policy import _CompatUnpickler
+    from experiments.marl.bot_eval_policy import _CompatUnpickler
 
     obj = _CompatUnpickler(io.BytesIO(f"c{prefix}.{module}\n{name}\n.".encode())).load()
     assert obj.__name__ == name
-    assert obj.__module__.startswith("paper_repro.marl.envs.")
+    assert obj.__module__.startswith("experiments.marl.envs.")
 
 
 @pytest.mark.parametrize(
@@ -2132,18 +2136,18 @@ def test_legacy_factory_partial_and_evaluator_globals(paper_envs, monkeypatch, p
     import pickle
     from functools import partial
 
-    from paper_repro import duel_validity_eval, eval_utils, hide_and_seek_validity
-    from paper_repro.marl.bot_eval_policy import _CompatUnpickler
-    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+    from experiments import duel_validity_eval, eval_utils, hide_and_seek_validity
+    from experiments.marl.bot_eval_policy import _CompatUnpickler
+    from experiments.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
 
     def load(data):
         return _CompatUnpickler(io.BytesIO(data)).load()
 
     payload = pickle.dumps(partial(paper_envs.make, scenario="multi_duel"), protocol=0)
-    assert b"cpaper_repro.marl.envs\nmake\n" in payload
+    assert b"cexperiments.marl.envs\nmake\n" in payload
     factory = load(
         payload.replace(
-            b"cpaper_repro.marl.envs\nmake\n", f"c{prefix}\nmake\n".encode()
+            b"cexperiments.marl.envs\nmake\n", f"c{prefix}\nmake\n".encode()
         )
     )
     assert factory.func is paper_envs.make
@@ -2212,8 +2216,8 @@ def test_invalid_wrapper_closes_last_valid_env(
 def test_hide_and_seek_recovery_invalidates_round(paper_envs):
     from unittest.mock import Mock
 
-    from paper_repro import hide_and_seek_validity as hs
-    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+    from experiments import hide_and_seek_validity as hs
+    from experiments.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
 
     initial = _hs_pair(_hs_info(yaw_mdeg=80000), _hs_info())
     recovered = _hs_pair(_hs_info(damage=100, fired=5), _hs_info())
@@ -2364,7 +2368,7 @@ def test_training_excludes_invalid_hide_and_seek_rounds(paper_envs, codes):
     pytest.importorskip("benchmarl")
     from tensordict import TensorDict
 
-    from paper_repro.marl.training import WandbLoggingWrapper
+    from experiments.marl.training import WandbLoggingWrapper
 
     logger = object.__new__(WandbLoggingWrapper)
     logger.group_map = {"agents": ["agent_0", "agent_1"]}
@@ -2403,7 +2407,7 @@ def test_training_excludes_invalid_hide_and_seek_rounds(paper_envs, codes):
 def test_turret_restored_before_scoring_after_reset_recovery(hs_worker, unstable):
     from unittest.mock import Mock
 
-    from paper_repro import hide_and_seek_validity as hs
+    from experiments import hide_and_seek_validity as hs
 
     hs_worker.timeout = True
     hs_worker.dead_spawn = True
