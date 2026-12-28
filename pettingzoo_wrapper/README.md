@@ -24,7 +24,7 @@ finally:
 
 - Both `make` and `VizdoomParallelEnv` accept an explicit `config_file` path.
 - Relative paths use the working directory.
-- To customize the engine rewards or observations, pass `wrappers=[MyWrapper, AnotherWrapper]` to `make`. Each callable wraps the previous environment in order. See the optional `--frag-shaping` example in `examples/python/pettingzoo_instance.py`. Both that script and `examples/python/pettingzoo_learning.py` accept `--config /path/to/map.cfg`.
+- To customize the engine rewards or observations, pass `wrappers=[MyWrapper, AnotherWrapper]` to `make`. Each callable wraps the previous environment in order. See the optional `--frag-shaping` example in `examples/python/multi-agent/pettingzoo_instance.py`. Both that script and `examples/python/multi-agent/pettingzoo_learning.py` accept `--config /path/to/map.cfg` (see `examples/python/multi-agent/pettingzoo_learning_benchmarl.py` and `benchmarl_config.yaml` for a BenchMARL + Hydra setup).
   - The PPO example rewards changes in `FRAGCOUNT` for its default packaged duel.
   - An explicit `--config` uses the map rewards unless you add `--frag-shaping`.
 
@@ -40,4 +40,4 @@ finally:
 
 - Reset advances 35 synchronized setup tics. Set a longer episode timeout.
 - Every reset and step includes a boolean `recovery` field per agent. It is true when the worker recovered during that call.
-- When any player terminates or truncates, the final step includes every acting agent, then `env.agents` becomes empty until reset. If a worker fails during a step and recovers, the environment truncates with zero rewards and returns fresh observations. `info["recovery"]` is true and `info["reset_info"]` contains the new baseline. Stateful wrappers should discard deltas across that boundary.
+- When any player terminates or truncates, the final step includes every acting agent, then `env.agents` becomes empty until reset. If a worker fails during a step and recovers, the environment truncates with zero rewards and returns fresh observations. `info["recovery"]` is true and `info["reset_info"]` contains the new baseline. Stateful wrappers should discard deltas across that boundary. Tensor-based consumers (such as TorchRL's `PettingZooWrapper`) should filter out nested `reset_info` dicts and raw `notifications` string lists after stateful wrappers consume them.
