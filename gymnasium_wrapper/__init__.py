@@ -154,13 +154,13 @@ register(
 )
 
 register(
-    id="VizdoomDeathmatch-v1",
+    id="VizdoomDeathmatch-v2",
     entry_point=DEFAULT_VIZDOOM_ENTRYPOINT,
     kwargs={"scenario_config_file": "deathmatch.cfg", "max_buttons_pressed": 1},
 )
 
 register(
-    id="VizdoomDeathmatch-MultiBinary-v1",
+    id="VizdoomDeathmatch-MultiBinary-v2",
     entry_point=DEFAULT_VIZDOOM_ENTRYPOINT,
     kwargs={"scenario_config_file": "deathmatch.cfg", "max_buttons_pressed": 0},
 )

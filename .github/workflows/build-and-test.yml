@@ -13,15 +13,6 @@ on:
       - 'pyproject.toml'
     branches: [main]
   pull_request:
-    paths:
-      - '.github/workflows/build-and-test.yml'
-      - 'include/**'
-      - 'scripts/**'
-      - 'src/**'
-      - 'tests/**'
-      - 'CMakeLists.txt'
-      - 'setup.py'
-      - 'pyproject.toml'
     branches: [main]
 
 permissions:

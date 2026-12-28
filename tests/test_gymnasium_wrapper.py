@@ -2,12 +2,17 @@
 
 import os
 import pickle
+import runpy
+import sys
+import warnings
+from unittest import mock
 
 import gymnasium
 import numpy as np
 from gymnasium.spaces import Box, Dict, Discrete, MultiBinary, MultiDiscrete, Text
 from gymnasium.utils.env_checker import check_env, data_equivalence
 
+import vizdoom as vzd
 from vizdoom import gymnasium_wrapper, install_path  # noqa
 from vizdoom.gymnasium_wrapper.base_gymnasium_env import ASCII_CHARS, VizdoomEnv
 
@@ -50,6 +55,7 @@ for skill in ["-S1-", "-S2-", "-S4-", "-S5-"]:
     VIZDOOM_ENVS = [env for env in VIZDOOM_ENVS if skill not in env]
 
 TEST_ENV_CONFIGS = f"{os.path.dirname(os.path.abspath(__file__))}/env_configs"
+EXAMPLES = f"{os.path.dirname(os.path.abspath(__file__))}/../examples/python"
 BUFFERS = ["screen", "depth", "labels", "automap", "audio", "notifications"]
 
 FP32_ACT_SPACE = dict(
@@ -372,6 +378,27 @@ def test_gymnasium_wrapper_discrete_action_types(
         env.close()
 
 
+@pytest.mark.parametrize(
+    "env_name,binary_space",
+    [
+        ("VizdoomDeathmatch-v2", Discrete(18)),
+        ("VizdoomDeathmatch-MultiBinary-v2", MultiBinary(17)),
+    ],
+)
+def test_deathmatch_delta_limits(env_name, binary_space):
+    with gymnasium.make(env_name) as env:
+        assert env.action_space["binary"] == binary_space
+        game = env.unwrapped.game
+        buttons = [b for b in game.get_available_buttons() if vzd.is_delta_button(b)]
+        for button in buttons:
+            game.set_button_max_value(button, 1)
+        env.reset(seed=123)
+        action = env.action_space.sample()
+        action["continuous"] = np.array([2, -2, 2], dtype=np.float32)
+        env.step(action)
+        assert [game.get_button(b) for b in buttons] == [1, -1, 1]
+
+
 def _compare_envs(
     env1, env2, env1_name="First", env2_name="Second", max_steps=10, seed=1993
 ):
@@ -460,3 +487,26 @@ def test_gymnasium_wrapper_seed(env_name: str):
         env2_name="Second",
         seed=1993,
     )
+
+
+@pytest.mark.parametrize(
+    "example, make_function",
+    [
+        ("gymnasium_wrapper.py", "make"),
+        ("gymnasium_spectator_mode.py", "make"),
+        ("gymnasium_vect_bench.py", "make_vec"),
+    ],
+)
+def test_gymnasium_examples_without_arguments(example: str, make_function: str):
+    class EnvRequested(Exception):
+        pass
+
+    with (
+        mock.patch.object(sys, "argv", [example]),
+        mock.patch.object(gymnasium, make_function, side_effect=EnvRequested) as make,
+        warnings.catch_warnings(),
+        pytest.raises(EnvRequested),
+    ):
+        runpy.run_path(f"{EXAMPLES}/{example}", run_name="__main__")
+
+    assert make.call_args.args[0] in gymnasium.envs.registry

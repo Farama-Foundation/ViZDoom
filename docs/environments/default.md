@@ -185,7 +185,9 @@ before the time runs out or it's killed by monsters.
 * timeout = 4200
 * difficulty level (`doom_skill`) = 3
 
-**Gymnasium/Gym id: `"VizdoomDeathmatch-v1"` / `"VizdoomDeathmatch-MultiBinary-v1"`**
+**Gymnasium/Gym id: `"VizdoomDeathmatch-v2"` / `"VizdoomDeathmatch-MultiBinary-v2"`**
+
+Version 2 clips delta button actions to the configured limits in both directions. By default, these buttons have no limit.
 
 **Configuration file: [scenarios/deathmatch.cfg](https://github.com/Farama-Foundation/ViZDoom/tree/main/scenarios/deathmatch.cfg)**
 

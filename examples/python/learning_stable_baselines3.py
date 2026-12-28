@@ -179,6 +179,7 @@ if __name__ == "__main__":
     parser.add_argument(
         dest="env",
         default=DEFAULT_ENV,
+        nargs="?",
         choices=AVAILABLE_ENVS,
         help="Name of the environment to play",
     )

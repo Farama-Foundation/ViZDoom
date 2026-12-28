@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - '.github/workflows/build-and-test-wheels.yml'
+      - '.github/workflows/build-and-test-windows-wheels.yml'
       - 'include/**'
       - 'scripts/**'
       - 'src/**'
@@ -16,8 +17,6 @@ on:
       - 'pyproject.toml'
     branches: [main]
   pull_request:
-    paths:
-      - '.github/workflows/build-and-test-wheels.yml'
     branches: [main]
   release:
     types: [published]
@@ -48,7 +47,7 @@ jobs:
 
       - name: Build manylinux x86_64 wheels
         if: matrix.os == 'ubuntu-24.04'
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.3
         env:
           # Configure cibuildwheel to build native archs, and some emulated ones
           CIBW_ARCHS_LINUX: x86_64
@@ -56,7 +55,7 @@ jobs:
 
       - name: Build manylinux arm wheels
         if: matrix.os == 'ubuntu-24.04-arm'
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.3
         env:
           # Configure cibuildwheel to build native archs, and some emulated ones
           CIBW_ARCHS_LINUX: aarch64
@@ -64,7 +63,7 @@ jobs:
 
       - name: Build macOS Apple Silicon wheels
         if: matrix.os == 'macos-15'
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.3
         env:
           CIBW_ARCHS_MACOS: arm64
           CIBW_ENVIRONMENT_MACOS: VIZDOOM_MACOS_ARCH=arm64 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 MACOSX_DEPLOYMENT_TARGET=15.0
@@ -77,8 +76,9 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: artifact-${{ matrix.os }}
+          name: artifact-${{ runner.os }}-${{ runner.arch }}
           path: ./wheelhouse/*.whl
+          if-no-files-found: error
 
   test_wheels:
     name: Test wheels on ${{ matrix.os }} with Python ${{ matrix.python-version }}
@@ -100,11 +100,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Download all artifacts
+      - name: Download wheels for this platform
         uses: actions/download-artifact@v8
         with:
-          pattern: artifact-*
-          merge-multiple: true
+          name: artifact-${{ runner.os }}-${{ runner.arch }}
           path: dist
 
       - name: Report dist directory
@@ -119,7 +118,9 @@ jobs:
 
       - name: Install OpenAL on Ubuntu
         if: runner.os == 'Linux'
-        run: sudo apt install -y libopenal-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenal-dev
 
       - name: Install macOS Apple Silicon wheel on ${{ matrix.os }}
         if: matrix.os == 'macos-15' || matrix.os == 'macos-26'
@@ -157,6 +158,11 @@ jobs:
         run: pytest tests -v -s --timeout=300 --timeout-method=thread --ignore=tests/test_gymnasium_wrapper.py  # Skip gymnasium wrapper tests as they are tested in a separate workflow and take a long time to run
         timeout-minutes: 15
 
+  windows_wheels:
+    # Run Windows directly on pull requests to preserve required check names.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/build-and-test-windows-wheels.yml
+
   build_sdist:
     name: Build source distribution
     runs-on: ubuntu-latest
@@ -173,10 +179,11 @@ jobs:
         with:
           name: artifact-sdist
           path: dist/*.tar.gz
+          if-no-files-found: error
 
   upload_pypi:
     name: Upload to PyPI
-    needs: [build_wheels, build_sdist, test_wheels]
+    needs: [test_wheels, windows_wheels, build_sdist]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -192,5 +199,16 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - name: Verify the source distribution and wheels for every platform
+        run: |
+          shopt -s failglob
+          ls -l dist/vizdoom-*.tar.gz dist/vizdoom-*.whl
+          for wheel in dist/vizdoom-*.whl; do
+            # Match the same package version, Python and ABI on each platform.
+            prefix=${wheel%-*}
+            ls "$prefix"-manylinux*x86_64.whl "$prefix"-manylinux*aarch64.whl \
+              "$prefix"-macosx*arm64.whl "$prefix"-win_amd64.whl > /dev/null
+          done
+
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@v1.14.3
