@@ -39,6 +39,9 @@
   Configuration lives in `pyproject.toml` and `.pre-commit-config.yaml`.
 - Type checking uses pyright with settings in `pyproject.toml`.
 
+### GitHub Actions
+- Use version tags for external actions in `uses:`. Prefer floating tags such as `actions/checkout@v7` or `pypa/cibuildwheel@v4.3`. Use a full release tag when no floating tag is available. Avoid commit SHAs and branches.
+
 
 ## Branch names
 - Use short, descriptive branch names.

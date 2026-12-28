@@ -104,12 +104,12 @@ jobs:
                       continue
               return False
 
-          def waiting_for_publish(tag, workflow):
+          def waiting_for_publish(tag):
               since = (now - dt.timedelta(days=7)).date()
               path = f"actions/runs?event=release&created=%3E%3D{since}"
               # Each run includes the status of its latest attempt.
               runs = (run for run in pages(path, key="workflow_runs")
-                      if run["path"] == f".github/workflows/{workflow}"
+                      if run["path"] == ".github/workflows/build-and-test-wheels.yml"
                       and run["head_branch"] == tag)
               latest = max(runs, key=lambda run: run["run_number"], default=None)
               if latest is None:
@@ -141,8 +141,7 @@ jobs:
               if any(marker in (issue["body"] or "") for issue in pages(issues)
                      if "pull_request" not in issue and issue["user"]["login"] == "github-actions[bot]"):
                   continue
-              if (waiting_for_publish(tag, "build-and-test-wheels.yml") or
-                  waiting_for_publish(tag, "build-and-test-windows-wheels.yml")):
+              if waiting_for_publish(tag):
                   continue
               url = f"https://github.com/{repo}/releases/tag/{quote(tag, safe='')}"
               body = (f"{contacts}\n\n[GitHub release {version}]({url}) was published more than "
