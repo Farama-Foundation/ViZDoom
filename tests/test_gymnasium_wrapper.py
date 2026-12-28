@@ -12,6 +12,7 @@ import numpy as np
 from gymnasium.spaces import Box, Dict, Discrete, MultiBinary, MultiDiscrete, Text
 from gymnasium.utils.env_checker import check_env, data_equivalence
 
+import vizdoom as vzd
 from vizdoom import gymnasium_wrapper, install_path  # noqa
 from vizdoom.gymnasium_wrapper.base_gymnasium_env import ASCII_CHARS, VizdoomEnv
 
@@ -375,6 +376,27 @@ def test_gymnasium_wrapper_discrete_action_types(
         assert env.game.get_last_action() == expected_action
     finally:
         env.close()
+
+
+@pytest.mark.parametrize(
+    "env_name,binary_space",
+    [
+        ("VizdoomDeathmatch-v2", Discrete(18)),
+        ("VizdoomDeathmatch-MultiBinary-v2", MultiBinary(17)),
+    ],
+)
+def test_deathmatch_delta_limits(env_name, binary_space):
+    with gymnasium.make(env_name) as env:
+        assert env.action_space["binary"] == binary_space
+        game = env.unwrapped.game
+        buttons = [b for b in game.get_available_buttons() if vzd.is_delta_button(b)]
+        for button in buttons:
+            game.set_button_max_value(button, 1)
+        env.reset(seed=123)
+        action = env.action_space.sample()
+        action["continuous"] = np.array([2, -2, 2], dtype=np.float32)
+        env.step(action)
+        assert [game.get_button(b) for b in buttons] == [1, -1, 1]
 
 
 def _compare_envs(
