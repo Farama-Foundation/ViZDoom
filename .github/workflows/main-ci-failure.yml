@@ -9,7 +9,6 @@ on:
       - "Test Gymnasium wrapper"
       - "Build and test Python wheels and make PyPI release"
       - "Build and test"
-      - "Build and test Python wheels for Windows and make PyPI release"
     branches: [main]
     types: [completed]
 
@@ -33,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CONTACTS: mwydmuch Trenza1ore
-          WATCHED: '["Build and deploy docs","Pre-commit checks","Test Gymnasium wrapper","Build and test Python wheels and make PyPI release","Build and test","Build and test Python wheels for Windows and make PyPI release"]'
+          WATCHED: '["Build and deploy docs","Pre-commit checks","Test Gymnasium wrapper","Build and test Python wheels and make PyPI release","Build and test"]'
         run: |
           import json
           import os

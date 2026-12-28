@@ -39,6 +39,9 @@
   Configuration lives in `pyproject.toml` and `.pre-commit-config.yaml`.
 - Type checking uses pyright with settings in `pyproject.toml`.
 
+### GitHub Actions
+- Pin external actions in `uses:` to full release tags such as `actions/checkout@v7.0.1`. Avoid commit SHAs, branches, and floating tags such as `@v7`.
+
 
 ## Branch names
 - Use short, descriptive branch names.
