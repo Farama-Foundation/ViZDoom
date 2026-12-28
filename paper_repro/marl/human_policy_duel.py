@@ -3,14 +3,18 @@ from __future__ import annotations
 import json
 import multiprocessing as mp
 import time
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
 import vizdoom as vzd
+from vizdoom.pettingzoo_wrapper.core.base_env import (
+    configure_doom_game,
+    encode_env_action,
+)
 
-from .base_env_common import configure_doom_game, encode_env_action
 from .bot_eval_duel import resolve_scenario_config, scenario_episode_timeout
 from .bot_eval_policy import TorchRLPolicyAdapter, load_bot_eval_experiment
 from .bot_eval_types import (

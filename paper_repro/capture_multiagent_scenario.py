@@ -22,7 +22,8 @@ from pathlib import Path
 import numpy as np
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.base_env_common import configure_doom_game
+from vizdoom.pettingzoo_wrapper.core.base_env import configure_doom_game
+from vizdoom.pettingzoo_wrapper.scenarios import SCENARIOS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,7 @@ def scripted_action(n_buttons, rng):
 
 
 def player(idx, args, queue):
+    spec = SCENARIOS.get(args.scenario.lower())
     game = configure_doom_game(
         config_path=str(ROOT / "scenarios" / f"{args.scenario}.cfg"),
         resolution=args.resolution,
@@ -47,6 +49,7 @@ def player(idx, args, queue):
         port=args.port,
         netmode=0,
         agent_idx=idx,
+        player_colorsets=None if spec is None else spec.player_colorsets,
     )
     for var in (
         vzd.GameVariable.POSITION_X,

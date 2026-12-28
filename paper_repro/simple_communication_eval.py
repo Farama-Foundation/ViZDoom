@@ -42,7 +42,7 @@ from pathlib import Path
 import torch
 from torchrl.envs.utils import ExplorationType, set_exploration_type
 
-from vizdoom.pettingzoo_wrapper.communication import (
+from vizdoom.pettingzoo_wrapper.modalities.communication import (
     FEATURE_ROLE_INFORMER,
     FEATURE_ROLE_OPERATOR,
     MOTOR_BUTTONS,
@@ -806,9 +806,7 @@ class Evaluator:
 
     def experiment(self, name):
         if name not in self._experiments:
-            from vizdoom.pettingzoo_wrapper.bot_eval_policy import (
-                load_bot_eval_experiment,
-            )
+            from .marl.bot_eval_policy import load_bot_eval_experiment
 
             spec = self.specs[name]
             checkpoint = resolve_checkpoint(spec.checkpoint or spec.experiment)
@@ -857,7 +855,6 @@ class Evaluator:
         config = dict(self._configs[unit["speaker"]])
         config.update(
             sampling_device="cpu",
-            enable_video=False,
             config_file=cell["path"],
             observer_info=True,
             delivery_seed=stable_seed(self.seed, unit_key(unit), "delivery"),

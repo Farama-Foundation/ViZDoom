@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable
 
 import numpy as np
 from benchmarl.experiment.callback import Callback
+
+from paper_repro.eval_utils import close_reloaded_experiment
 
 from .bot_eval_duel import BotDuelEvaluator
 from .bot_eval_policy import TorchRLPolicyAdapter, load_bot_eval_experiment
@@ -229,42 +232,49 @@ def run_final_bot_evaluation(
     """Evaluate a saved checkpoint on the final episode set"""
     checkpoint = Path(checkpoint_path).resolve()
     experiment = load_bot_eval_experiment(checkpoint)
-    evaluator = (
-        duel_evaluator if duel_evaluator is not None else BotDuelEvaluator(config)
-    )
-    policy = (policy_factory or BotEvaluationRunner.default_policy_factory)(experiment)
-    schedule = _build_schedule(config)
-    started = time.monotonic()
-    results, status = _run_tier_episodes(
-        evaluator,
-        policy,
-        schedule.tiers,
-        schedule.final,
-        valid_target=config.final_valid_episodes,
-    )
-    summaries = _summarize_tiers(
-        results, schedule.tiers, config, bootstrap_seed=config.seed + 10_000
-    )
-    event_id = f"final_checkpoint_{_checkpoint_step(checkpoint)}"
-    output_root = _output_root(config, experiment)
-    output_root.mkdir(parents=True, exist_ok=True)
-    manifest_path = output_root / f"{event_id}.jsonl"
-    header = {
-        "event_id": event_id,
-        "checkpoint_path": str(checkpoint),
-        "status": status,
-        "elapsed_seconds": time.monotonic() - started,
-        "seed_schedule": schedule.to_dict(),
-        "summaries": {tier: summary.to_dict() for tier, summary in summaries.items()},
-    }
-    _write_manifest(manifest_path, header, results, schedule.tiers)
-    return EvaluationEvent(
-        event_id=event_id,
-        threshold_episode=0,
-        status=status,
-        summaries=summaries,
-        manifest_path=manifest_path,
-    )
+    try:
+        evaluator = (
+            duel_evaluator if duel_evaluator is not None else BotDuelEvaluator(config)
+        )
+        policy = (policy_factory or BotEvaluationRunner.default_policy_factory)(
+            experiment
+        )
+        schedule = _build_schedule(config)
+        started = time.monotonic()
+        results, status = _run_tier_episodes(
+            evaluator,
+            policy,
+            schedule.tiers,
+            schedule.final,
+            valid_target=config.final_valid_episodes,
+        )
+        summaries = _summarize_tiers(
+            results, schedule.tiers, config, bootstrap_seed=config.seed + 10_000
+        )
+        event_id = f"final_checkpoint_{_checkpoint_step(checkpoint)}"
+        output_root = _output_root(config, experiment)
+        output_root.mkdir(parents=True, exist_ok=True)
+        manifest_path = output_root / f"{event_id}.jsonl"
+        header = {
+            "event_id": event_id,
+            "checkpoint_path": str(checkpoint),
+            "status": status,
+            "elapsed_seconds": time.monotonic() - started,
+            "seed_schedule": schedule.to_dict(),
+            "summaries": {
+                tier: summary.to_dict() for tier, summary in summaries.items()
+            },
+        }
+        _write_manifest(manifest_path, header, results, schedule.tiers)
+        return EvaluationEvent(
+            event_id=event_id,
+            threshold_episode=0,
+            status=status,
+            summaries=summaries,
+            manifest_path=manifest_path,
+        )
+    finally:
+        close_reloaded_experiment(experiment)
 
 
 class BotEvaluationCallback(Callback):
@@ -331,29 +341,32 @@ def run_final_bot_eval_videos(
     written: list[Path] = []
     checkpoint = Path(checkpoint_path).resolve()
     experiment = load_bot_eval_experiment(checkpoint)
-    policy = policy_factory(experiment)
-    training_step = _checkpoint_step(checkpoint)
-    for tier in schedule.tiers:
-        seed = schedule.showcase[tier][0]
-        run = evaluator.run_episode(
-            seed=seed,
-            tier=tier,
-            policy=policy,
-            capture_video=True,
-        )
-        if not run.result.valid or not run.frames:
-            continue
-        output = (
-            Path(config.video_dir)
-            / tier
-            / f"checkpoint_{training_step}"
-            / f"episode_{seed}.mp4"
-        )
-        output.parent.mkdir(parents=True, exist_ok=True)
-        write_frames_to_mp4(run.frames, output, config.video_fps)
-        written.append(output)
-        log_wandb_video(output, f"bot_eval/{tier}/checkpoint_{training_step}")
-    return written
+    try:
+        policy = policy_factory(experiment)
+        training_step = _checkpoint_step(checkpoint)
+        for tier in schedule.tiers:
+            seed = schedule.showcase[tier][0]
+            run = evaluator.run_episode(
+                seed=seed,
+                tier=tier,
+                policy=policy,
+                capture_video=True,
+            )
+            if not run.result.valid or not run.frames:
+                continue
+            output = (
+                Path(config.video_dir)
+                / tier
+                / f"checkpoint_{training_step}"
+                / f"episode_{seed}.mp4"
+            )
+            output.parent.mkdir(parents=True, exist_ok=True)
+            write_frames_to_mp4(run.frames, output, config.video_fps)
+            written.append(output)
+            log_wandb_video(output, f"bot_eval/{tier}/checkpoint_{training_step}")
+        return written
+    finally:
+        close_reloaded_experiment(experiment)
 
 
 def run_post_training_bot_eval(

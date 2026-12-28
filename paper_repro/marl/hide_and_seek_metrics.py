@@ -1,6 +1,6 @@
 import math
 import statistics
-from typing import Dict, Sequence
+from collections.abc import Sequence
 
 
 SHOOTER_WIN = 1  # hider killed by the shooter's rockets
@@ -27,7 +27,7 @@ def wilson_interval(successes: int, total: int) -> tuple[float, float]:
 
 def hide_and_seek_success_metrics(
     outcomes: Sequence[int], durations_seconds: Sequence[float]
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Aggregate terminal outcomes and right-censored episode durations."""
     if len(outcomes) != len(durations_seconds):
         raise ValueError("outcomes and durations_seconds must have the same length")

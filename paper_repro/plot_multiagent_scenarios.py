@@ -62,7 +62,7 @@ PAIRS = {
 
 
 def spectrogram(audio):
-    from vizdoom.pettingzoo_wrapper.audio_observations import stereo_spectrogram
+    from vizdoom.pettingzoo_wrapper.modalities.audio import stereo_spectrogram
 
     return stereo_spectrogram(audio, 120, 160)
 

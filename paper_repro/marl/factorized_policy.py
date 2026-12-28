@@ -21,7 +21,7 @@ from torchrl.data import Composite, Unbounded
 from torchrl.modules import ProbabilisticActor
 from torchrl.objectives import ClipPPOLoss, ValueEstimators
 
-from .communication import (
+from vizdoom.pettingzoo_wrapper.modalities.communication import (
     FEATURE_ROLE_INFORMER,
     FEATURE_ROLE_OPERATOR,
     FEATURE_SEND_AVAILABLE,

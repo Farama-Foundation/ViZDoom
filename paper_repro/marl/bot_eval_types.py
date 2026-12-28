@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Protocol
 
 import numpy as np
 
-from .base_env_common import TRAINING_RESPAWN_DELAY
+from vizdoom.pettingzoo_wrapper.core.base_env import DEFAULT_RESPAWN_DELAY
+
+
+TRAINING_RESPAWN_DELAY = DEFAULT_RESPAWN_DELAY
 
 
 DEFAULT_BOT_PROFILES: Mapping[str, str] = {
@@ -20,12 +24,12 @@ class PolicyAdapter(Protocol):
     """Required by DoomGame"""
 
     def reset(self, seed: int | None = None) -> None:
-        ...
+        """Reset any recurrent or frame-stacking state."""
 
     def act(
         self, observation: np.ndarray, deterministic: bool = True
     ) -> Sequence[float]:
-        ...
+        """Return an encoded action for a single observation."""
 
 
 @dataclass(frozen=True)

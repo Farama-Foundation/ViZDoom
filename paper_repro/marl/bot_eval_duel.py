@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable
 
 import numpy as np
 
 import vizdoom as vzd
+from vizdoom.pettingzoo_wrapper.core.base_env import encode_env_action
 
-from .base_env_common import encode_env_action
 from .bot_eval_types import (
     DEFAULT_BOT_PROFILES,
     BotEvalConfig,
@@ -26,15 +27,17 @@ class EpisodeRun:
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[2]
 
 
 def resolve_profile_path() -> Path:
+    local = Path(__file__).resolve().with_name("deathmatch_eval_bots.cfg")
+    if local.is_file():
+        return local
     packaged = Path(vzd.__file__).with_name("deathmatch_eval_bots.cfg")
     if packaged.is_file():
         return packaged.resolve()
-    source = _repo_root() / "src" / "deathmatch_eval_bots.cfg"
-    return source.resolve()
+    return (_repo_root() / "src" / "deathmatch_eval_bots.cfg").resolve()
 
 
 def resolve_scenario_config(config: BotEvalConfig) -> Path:

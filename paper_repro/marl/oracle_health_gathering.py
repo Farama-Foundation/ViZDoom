@@ -30,14 +30,17 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from vizdoom.pettingzoo_wrapper.oracle_base import (
+from .oracle_base import (
     BaseOracle,
     OracleConfig,
     OracleDecision,
     build_schelling_adapter,
     wrap_deg,
 )
-from vizdoom.pettingzoo_wrapper.utils import HEALTH_ITEM_NAMES
+
+
+# Changing the medikit health 25 --> 50 required defining a new actor ("Mkit")
+HEALTH_ITEM_NAMES = ("Mkit", "Medikit", "Stimpack", "HealthBonus")
 
 
 @dataclass

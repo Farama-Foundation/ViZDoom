@@ -13,10 +13,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import torch
-from torchrl.envs import Compose, TransformedEnv
 
-from vizdoom.pettingzoo_wrapper.hide_and_seek_metrics import wilson_interval
+from paper_repro.marl.hide_and_seek_metrics import wilson_interval
 
 
 _CHECKPOINT_STEP_RE = re.compile(r"checkpoint_(\d+)")
@@ -78,6 +76,8 @@ def close_reloaded_experiment(experiment):
 
 def make_env(experiment, seed, stack, label="Checkpoint"):
     """Build one unbatched CPU task env with the training transforms."""
+    from torchrl.envs import Compose, TransformedEnv
+
     task = experiment.task
     env = task.get_env_fun(
         num_envs=1,
@@ -102,6 +102,8 @@ def make_env(experiment, seed, stack, label="Checkpoint"):
 
 
 def seed_everything(seed):
+    import torch
+
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)

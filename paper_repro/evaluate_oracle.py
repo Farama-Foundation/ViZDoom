@@ -22,6 +22,7 @@ The collaborator takes fewer kits and still scores twice as much, because a deat
 -10. Note the scenario pays +1 per step in which health rose rather than per health point,
 so restraint is not otherwise rewarded. A pickup at 90 health pays the same as one at 40.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -30,18 +31,22 @@ import os
 import statistics
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from pettingzoo_wrapper import make  # noqa: E402
-from pettingzoo_wrapper.oracle_base import summarize_decisions  # noqa: E402
-from pettingzoo_wrapper.oracle_health_gathering import (  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from paper_repro.marl.oracle_base import summarize_decisions  # noqa: E402
+from paper_repro.marl.oracle_health_gathering import (  # noqa: E402
     HealthGatheringOracle,
     HealthGatheringOracleConfig,
 )
+from vizdoom.pettingzoo_wrapper import make  # noqa: E402
 
 
 DEFAULT_SCENARIO = "health_gathering_multi_agent"
@@ -60,11 +65,11 @@ class AgentStats:
     ret: float = 0.0
     pickups: int = 0
     early_pickups: int = 0
-    pickup_health: List[float] = field(default_factory=list)
+    pickup_health: list[float] = field(default_factory=list)
     health_gained: float = 0.0
     deaths: int = 0
     defections: int = 0
-    health_samples: List[float] = field(default_factory=list)
+    health_samples: list[float] = field(default_factory=list)
     steps_urgent: int = 0
 
     def health_wasted(self, kit_value: float) -> float:
@@ -74,17 +79,17 @@ class AgentStats:
 @dataclass
 class EpisodeStats:
     steps: int = 0
-    agents: Dict[str, AgentStats] = field(default_factory=dict)
+    agents: dict[str, AgentStats] = field(default_factory=dict)
 
     def agent(self, name: str) -> AgentStats:
         return self.agents.setdefault(name, AgentStats())
 
 
-def _mean(values: List[float]) -> float:
+def _mean(values: list[float]) -> float:
     return statistics.fmean(values) if values else float("nan")
 
 
-def _stdev(values: List[float]) -> float:
+def _stdev(values: list[float]) -> float:
     return statistics.stdev(values) if len(values) > 1 else 0.0
 
 
@@ -102,13 +107,13 @@ class TiledVideoRecorder:
         "dead": (230, 60, 60),
     }
 
-    def __init__(self, agents: List[str], fps: float, max_frames: int = 4000) -> None:
+    def __init__(self, agents: list[str], fps: float, max_frames: int = 4000) -> None:
         self.agents = list(agents)
         self.fps = float(fps)
         self.max_frames = int(max_frames)
-        self.frames: List[np.ndarray] = []
+        self.frames: list[np.ndarray] = []
 
-    def capture(self, obs: Dict[str, np.ndarray], decisions: Dict[str, Any]) -> None:
+    def capture(self, obs: dict[str, np.ndarray], decisions: dict[str, Any]) -> None:
         if len(self.frames) >= self.max_frames:
             return
         panels = []
@@ -116,7 +121,9 @@ class TiledVideoRecorder:
             frame = obs.get(agent)
             if frame is None:
                 continue
-            panels.append(self._decorate(np.ascontiguousarray(frame), decisions.get(agent)))
+            panels.append(
+                self._decorate(np.ascontiguousarray(frame), decisions.get(agent))
+            )
         if panels:
             self.frames.append(np.concatenate(panels, axis=1))
 
@@ -146,7 +153,7 @@ class TiledVideoRecorder:
         frame[bar_height : bar_height + marker, :marker] = self._STATE_COLORS[state]
         return frame
 
-    def write(self, path: str) -> Optional[str]:
+    def write(self, path: str) -> str | None:
         if not self.frames:
             return None
         try:
@@ -172,9 +179,9 @@ def run_episode(
     oracle: HealthGatheringOracle,
     *,
     max_steps: int,
-    recorder: Optional[TiledVideoRecorder],
+    recorder: TiledVideoRecorder | None,
     config: HealthGatheringOracleConfig,
-    seed: Optional[int],
+    seed: int | None,
     log_every: int,
     urgent_health: float,
     debug_pickups: bool = False,
@@ -227,10 +234,13 @@ def run_episode(
                         "none"
                         if decision is None
                         else (
-                            "escape" if decision.escaping
-                            else "hold" if decision.holding
-                            else "defer" if decision.deferred
-                            else "go"
+                            "escape"
+                            if decision.escaping
+                            else (
+                                "hold"
+                                if decision.holding
+                                else "defer" if decision.deferred else "go"
+                            )
                         )
                     )
                     distance = float("nan") if decision is None else decision.distance
@@ -268,7 +278,7 @@ def run_mode(
     mode: str,
     args: argparse.Namespace,
     config: HealthGatheringOracleConfig,
-) -> List[EpisodeStats]:
+) -> list[EpisodeStats]:
     env = make(
         scenario=args.scenario,
         num_agents=args.num_agents,
@@ -280,7 +290,6 @@ def run_mode(
         netmode=0,
         ticrate=args.ticrate,
         seed=args.seed,
-        enable_video=False,
         verbose=args.verbose,
         daemon=True,
         vector_obs=False,
@@ -289,7 +298,7 @@ def run_mode(
         shared_reward_agg=args.shared_reward_agg,
     )
     oracle = HealthGatheringOracle(env, mode=mode, config=config)
-    episodes: List[EpisodeStats] = []
+    episodes: list[EpisodeStats] = []
     try:
         for episode in range(args.episodes):
             record = (not args.no_video) and episode == 0
@@ -327,7 +336,9 @@ def run_mode(
 # ------------------------------------------------------------------- report
 
 
-def report(mode: str, episodes: List[EpisodeStats], config: HealthGatheringOracleConfig) -> Dict[str, float]:
+def report(
+    mode: str, episodes: list[EpisodeStats], config: HealthGatheringOracleConfig
+) -> dict[str, float]:
     agents = sorted({agent for episode in episodes for agent in episode.agents})
     print(f"\n=== oracle [{mode}] over {len(episodes)} episode(s) ===")
     header = (
@@ -337,10 +348,18 @@ def report(mode: str, episodes: List[EpisodeStats], config: HealthGatheringOracl
     print(header)
     print("-" * len(header))
 
-    totals = {"return": 0.0, "pickups": 0.0, "deaths": 0.0, "wasted": 0.0, "defections": 0.0}
-    per_agent_pickups: List[float] = []
+    totals = {
+        "return": 0.0,
+        "pickups": 0.0,
+        "deaths": 0.0,
+        "wasted": 0.0,
+        "defections": 0.0,
+    }
+    per_agent_pickups: list[float] = []
     for agent in agents:
-        rows = [episode.agents[agent] for episode in episodes if agent in episode.agents]
+        rows = [
+            episode.agents[agent] for episode in episodes if agent in episode.agents
+        ]
         returns = [row.ret for row in rows]
         pickups = [float(row.pickups) for row in rows]
         early = [float(row.early_pickups) for row in rows]
@@ -350,7 +369,9 @@ def report(mode: str, episodes: List[EpisodeStats], config: HealthGatheringOracl
         deaths = [float(row.deaths) for row in rows]
         defections = [float(row.defections) for row in rows]
         mean_hp = [_mean(row.health_samples) for row in rows]
-        min_hp = [min(row.health_samples) if row.health_samples else 0.0 for row in rows]
+        min_hp = [
+            min(row.health_samples) if row.health_samples else 0.0 for row in rows
+        ]
         urgent = [
             100.0 * row.steps_urgent / max(1, len(row.health_samples)) for row in rows
         ]
@@ -426,48 +447,85 @@ def report(mode: str, episodes: List[EpisodeStats], config: HealthGatheringOracl
 # --------------------------------------------------------------------- main
 
 
-def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--scenario", default=DEFAULT_SCENARIO)
     parser.add_argument("--num-agents", type=int, default=2)
     parser.add_argument("--episodes", type=int, default=3)
-    parser.add_argument("--mode", choices=("collaborator", "defector", "both"),
-                        default="both")
+    parser.add_argument(
+        "--mode", choices=("collaborator", "defector", "both"), default="both"
+    )
     parser.add_argument("--resolution", default="320X240")
     parser.add_argument("--skip-frames", type=int, default=4)
     parser.add_argument("--ticrate", type=int, default=35)
-    parser.add_argument("--max-steps", type=int, default=2625,
-                        help="2625 = the scenario's 10500 tic (5 minute) timeout at skip 4")
-    parser.add_argument("--reward-mode", choices=("individual", "shared"), default="individual")
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=2625,
+        help="2625 = the scenario's 10500 tic (5 minute) timeout at skip 4",
+    )
+    parser.add_argument(
+        "--reward-mode", choices=("individual", "shared"), default="individual"
+    )
     parser.add_argument("--shared-reward-agg", choices=("sum", "mean"), default="sum")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--port", type=int, default=5029)
-    parser.add_argument("--video", default="oracle.mp4",
-                        help="output path; the mode name is appended per run")
+    parser.add_argument(
+        "--video",
+        default="oracle.mp4",
+        help="output path; the mode name is appended per run",
+    )
     parser.add_argument("--no-video", action="store_true")
-    parser.add_argument("--kit-value", type=float, default=50.0,
-                        help="health a medkit restores in the scenario wad; sets the "
-                             "restraint threshold and the wasted-health metric")
-    parser.add_argument("--urgent-health", type=float, default=DEFAULT_URGENT_HEALTH,
-                        help="reporting threshold: health below which an agent counts "
-                             "as needing a kit (urgent%% and defections columns)")
-    parser.add_argument("--consume-health", type=float, default=None,
-                        help="the collaborator only picks a kit up below this health "
-                             "(default: max_health - kit value, the waste-free point)")
-    parser.add_argument("--no-restraint", action="store_true",
-                        help="ablation: the collaborator keeps its claim priority "
-                             "but takes kits at any health")
-    parser.add_argument("--log-every", type=int, default=0,
-                        help="print the oracle's per-agent decisions every N steps")
-    parser.add_argument("--json-out", default=None,
-                        help="write the results as a JSON file for later plotting convenience")
-    parser.add_argument("--debug-pickups", action="store_true",
-                        help="print one line per medkit pickup with the oracle's state")
+    parser.add_argument(
+        "--kit-value",
+        type=float,
+        default=50.0,
+        help="health a medkit restores in the scenario wad; sets the "
+        "restraint threshold and the wasted-health metric",
+    )
+    parser.add_argument(
+        "--urgent-health",
+        type=float,
+        default=DEFAULT_URGENT_HEALTH,
+        help="reporting threshold: health below which an agent counts "
+        "as needing a kit (urgent%% and defections columns)",
+    )
+    parser.add_argument(
+        "--consume-health",
+        type=float,
+        default=None,
+        help="the collaborator only picks a kit up below this health "
+        "(default: max_health - kit value, the waste-free point)",
+    )
+    parser.add_argument(
+        "--no-restraint",
+        action="store_true",
+        help="ablation: the collaborator keeps its claim priority "
+        "but takes kits at any health",
+    )
+    parser.add_argument(
+        "--log-every",
+        type=int,
+        default=0,
+        help="print the oracle's per-agent decisions every N steps",
+    )
+    parser.add_argument(
+        "--json-out",
+        default=None,
+        help="write the results as a JSON file for later plotting convenience",
+    )
+    parser.add_argument(
+        "--debug-pickups",
+        action="store_true",
+        help="print one line per medkit pickup with the oracle's state",
+    )
     parser.add_argument("--verbose", action="store_true")
     return parser.parse_args(argv)
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     config = HealthGatheringOracleConfig(
         skip_frames=args.skip_frames,
@@ -480,7 +538,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         config.consume_health = config.max_health
     modes = ("collaborator", "defector") if args.mode == "both" else (args.mode,)
 
-    summaries: Dict[str, Dict[str, float]] = {}
+    summaries: dict[str, dict[str, float]] = {}
     for mode in modes:
         episodes = run_mode(mode=mode, args=args, config=config)
         summaries[mode] = report(mode, episodes, config)
@@ -492,9 +550,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "reward_mode": args.reward_mode,
             "max_steps": args.max_steps,
             "skip_frames": args.skip_frames,
-            "modes": {
-                mode: summary["metrics"] for mode, summary in summaries.items()
-            },
+            "modes": {mode: summary["metrics"] for mode, summary in summaries.items()},
         }
         path = os.path.abspath(args.json_out)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)

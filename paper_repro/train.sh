@@ -40,7 +40,7 @@ build_cmd() {
     local seed="$1"
     local port="$2"
     cmd=(
-        "$PYTHON" -m examples.python.pettingzoo_learning
+        "$PYTHON" -m paper_repro.pettingzoo_learning
         --scenario "$SCENARIO"
         --seed "$seed"
         --base_port "$port"

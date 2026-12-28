@@ -28,7 +28,6 @@ def check(scenario, port=47300):
         resolution="160X120",
         frame_stack=4,
         skip_frames=4,
-        enable_video=False,
         seed=42,
         port=port,
     )

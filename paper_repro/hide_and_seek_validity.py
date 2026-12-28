@@ -581,7 +581,6 @@ def run_job(job: HSJob) -> tuple[HSJob, list[HSEpisodeStats], str | None]:
             skip_frames=bundle.skip_frames,
             frame_stack=bundle.frame_stack,
             seed=job.seed,
-            enable_video=False,
             port=port,
             available_buttons=bundle.buttons,
         )

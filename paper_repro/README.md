@@ -83,8 +83,14 @@ done
 ### Health Gathering Oracles
 
 ```sh
-python examples/python/evaluate_oracle.py \
+python paper_repro/evaluate_oracle.py \
   --scenario health_gathering_multi_agent --num-agents 2 --episodes 20 --mode both --no-video
+```
+
+### Interactive Human vs. Policy Duel
+
+```sh
+python paper_repro/play_against_policy.py --checkpoint <exp_dir>/checkpoints/checkpoint_<step>.pt
 ```
 
 ### Simple Communication and Simple No Communication

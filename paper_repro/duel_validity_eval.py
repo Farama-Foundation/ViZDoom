@@ -31,17 +31,16 @@ from typing import Any
 
 import numpy as np
 
-from vizdoom.pettingzoo_wrapper.base_env_common import TRAINING_RESPAWN_DELAY
-from vizdoom.pettingzoo_wrapper.bot_eval_types import (
-    BotEvalConfig,
-    bootstrap_percentile_ci,
-)
-
 from .eval_utils import (
     checkpoint_step,
     close_reloaded_experiment,
     fmt_num,
     mean_or_none,
+)
+from .marl.bot_eval_types import (
+    TRAINING_RESPAWN_DELAY,
+    BotEvalConfig,
+    bootstrap_percentile_ci,
 )
 
 
@@ -113,10 +112,7 @@ class PolicyBundle:
 
 
 def load_policy_bundle(checkpoint: Path, device: str = "cpu") -> PolicyBundle:
-    from vizdoom.pettingzoo_wrapper.bot_eval_policy import (
-        TorchRLPolicyAdapter,
-        load_bot_eval_experiment,
-    )
+    from .marl.bot_eval_policy import TorchRLPolicyAdapter, load_bot_eval_experiment
 
     experiment = load_bot_eval_experiment(checkpoint)
     group = next(iter(experiment.group_map))
@@ -469,7 +465,7 @@ def write_eval_config(scenario_config: Path, target_dir: Path) -> Path:
 
 
 def _run_bot_job(job: Job, bundle: PolicyBundle) -> list[EpisodeStats]:
-    from vizdoom.pettingzoo_wrapper.bot_eval_duel import BotDuelEvaluator
+    from .marl.bot_eval_duel import BotDuelEvaluator
 
     config = BotEvalConfig(
         scenario=bundle.scenario,
@@ -481,7 +477,7 @@ def _run_bot_job(job: Job, bundle: PolicyBundle) -> list[EpisodeStats]:
     )
     evaluator = BotDuelEvaluator(config)
     # bot eval feeds raw frames, so this adapter has to stack itself
-    from vizdoom.pettingzoo_wrapper.bot_eval_policy import TorchRLPolicyAdapter
+    from .marl.bot_eval_policy import TorchRLPolicyAdapter
 
     adapter = bundle.adapters[0]
     policy = TorchRLPolicyAdapter(
@@ -571,7 +567,6 @@ def run_job(job: Job) -> tuple[Job, list[EpisodeStats], str | None]:
             skip_frames=bundle.skip_frames,
             frame_stack=bundle.frame_stack,
             seed=job.seed,
-            enable_video=False,
             port=port,
             available_buttons=bundle.buttons,
         )

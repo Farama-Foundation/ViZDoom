@@ -30,7 +30,7 @@ import numpy as np
 from gymnasium import spaces
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.base_pettingzoo_env import PRIVILEGED_INFO_KEY
+from vizdoom.pettingzoo_wrapper.core.parallel_env import PRIVILEGED_INFO_KEY
 
 
 ORACLE_MODES = ("collaborator", "defector")

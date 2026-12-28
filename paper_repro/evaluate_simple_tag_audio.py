@@ -122,7 +122,7 @@ def pose_match(first, second, tol=1e-2):
 
 
 def load_bundle(checkpoint, device="cpu"):
-    from vizdoom.pettingzoo_wrapper.bot_eval_policy import load_bot_eval_experiment
+    from paper_repro.marl.bot_eval_policy import load_bot_eval_experiment
 
     experiment = load_bot_eval_experiment(checkpoint)
     try:
@@ -142,7 +142,7 @@ def load_bundle(checkpoint, device="cpu"):
             "group": group,
             "config": config,
             "buttons": buttons,
-            "continuous": bool(action_spec.is_floating_point()),
+            "continuous": bool(action_spec.dtype.is_floating_point),
             "device": str(device),
         }
     finally:
@@ -228,30 +228,32 @@ def verify_heldout_start(expected, actual):
 
 
 def make_env(bundle, seed, base_port, config_file=None):
-    import vizdoom
-    from vizdoom.pettingzoo_wrapper.base_pettingzoo_env import VizdoomParallelEnv
-    from vizdoom.pettingzoo_wrapper.reward_wrappers import SimpleTagRewardWrapper
+    import vizdoom as vzd
+    from vizdoom.pettingzoo_wrapper import make
 
     cfg = bundle["config"]
-    config_path = Path(
-        config_file or Path(vizdoom.__file__).parent / "scenarios/simple_tag_audio.cfg"
-    )
-    env = VizdoomParallelEnv(
+    config_path = Path(config_file or Path(vzd.scenarios_path) / "simple_tag_audio.cfg")
+    return make(
+        scenario="simple_tag_audio",
         config_file=str(config_path),
         num_agents=int(cfg["num_agents"]),
         resolution=cfg["resolution"],
-        timeout=cfg["timeout"],
+        timeout=cfg.get("timeout"),
         frame_stack=int(cfg["frame_stack"]),
         skip_frames=int(cfg["skip_frames"]),
         netmode=int(cfg["netmode"]),
         ticrate=cfg["ticrate"],
         seed=seed,
         port=base_port,
-        enable_video=False,
         async_mode=bool(cfg.get("async_mode", False)),
+        available_buttons=bundle["buttons"],
         continuous_actions=bundle["continuous"],
+        extra_game_variables=(
+            vzd.GameVariable.POSITION_X,
+            vzd.GameVariable.POSITION_Y,
+            vzd.GameVariable.ANGLE,
+        ),
     )
-    return SimpleTagRewardWrapper(env)
 
 
 def write_row(stream, row):
@@ -510,6 +512,8 @@ def main(argv=None):
                     raise ValueError(f"hunter/prey config mismatch: {key}")
             if hunter["buttons"] != prey["buttons"]:
                 raise ValueError("hunter/prey action buttons differ")
+            if hunter["continuous"] != prey["continuous"]:
+                raise ValueError("hunter/prey action modes differ")
             for mode in args.modes:
                 for ablation in args.ablations:
                     rows = []
