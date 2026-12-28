@@ -1,178 +1,124 @@
 #!/usr/bin/env python3
 
 #####################################################################
-# This script demonstrates how to use the multi-agent PettingZoo wrapper
-# for ViZDoom. It runs the health gathering scenario with multiple agents
-# for 3 episodes, 250 steps per episode, and renders the screen.
-# Results are printed after each episode for each agent.
+# Example for running a ViZDoom multi-agent scenario as a PettingZoo
+# ParallelEnv. Supports any built-in scenario (--scenario) or custom
+# config file (--config).
 #####################################################################
 
-import atexit
-import signal
-import sys
+from argparse import ArgumentParser
 
-from pettingzoo_wrapper import make
+import gymnasium
 
-
-# Global environment variable for cleanup
-env = None
+from vizdoom import pettingzoo_wrapper
 
 
-def cleanup_environment():
-    """Clean up the environment and ensure all processes are terminated."""
-    global env
-    if env is not None:
-        try:
-            print("\nCleaning up environment...")
-            env.close()
-        except Exception as e:
-            print(f"Error during cleanup: {e}")
-        finally:
-            env = None
+def _print_space(space, indent=0):
+    prefix = " " * indent
+    if isinstance(space, gymnasium.spaces.Dict):
+        print(f"{prefix}Dict:")
+        for key, subspace in space.spaces.items():
+            print(f"{prefix}  {key}: {subspace}")
+    else:
+        print(f"{prefix}{space}")
 
 
-def signal_handler(signum, frame):
-    """Handle interrupt signals to ensure proper cleanup."""
-    print(f"\nReceived signal {signum}. Cleaning up...")
-    cleanup_environment()
-    sys.exit(1)
+def build_parser():
+    parser = ArgumentParser(
+        description="Run random rollouts on a ViZDoom PettingZoo ParallelEnv."
+    )
+    parser.add_argument(
+        "--scenario",
+        type=str,
+        default=None,
+        choices=pettingzoo_wrapper.list_scenarios(),
+        help="Built-in multi-agent scenario (default: multi_duel when --config is omitted; "
+        "note: simple_tag / simple_tag_audio require --num-agents 4)",
+    )
+    parser.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="Path to a custom ViZDoom .cfg file (overrides --scenario default)",
+    )
+    parser.add_argument("--num-agents", type=int, default=2)
+    parser.add_argument("--episodes", type=int, default=3)
+    parser.add_argument("--resolution", type=str, default="640X480")
+    parser.add_argument("--skip-frames", type=int, default=4)
+    parser.add_argument("--timeout", type=int, default=350)
+    parser.add_argument(
+        "--render-mode",
+        type=str,
+        default="human",
+        choices=("human", "rgb_array", "none"),
+    )
+    parser.add_argument(
+        "--reward-mode",
+        type=str,
+        default="individual",
+        choices=("individual", "shared"),
+    )
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--port", type=int, default=5029)
+    return parser
 
 
 def main():
-    global env
+    args = build_parser().parse_args()
+    scenario = (
+        args.scenario
+        if args.scenario is not None
+        else (None if args.config is not None else "multi_duel")
+    )
+    render_mode = None if args.render_mode == "none" else args.render_mode
 
-    # Register signal handlers for proper cleanup
-    signal.signal(signal.SIGINT, signal_handler)
-    signal.signal(signal.SIGTERM, signal_handler)
-    atexit.register(cleanup_environment)
-
-    # Configuration
-    scenario = "remedy_rush_multi_agent"
-    num_agents = 2
-    episodes = 3
-
-    print(f"Starting multi-agent {scenario} with {num_agents} agents")
-    print(f"Running {episodes} episodes")
-    print("=" * 60)
-
-    # Create the multi-agent environment
-    try:
-        env = make(
-            scenario=scenario,
-            num_agents=num_agents,
-            resolution="800X600",
-            render_mode="human",
-            seed=42,
-            netmode=0,
-            skip_frames=1,
-            async_mode=False,
-            ticrate=35,
-            timeout=250,
-            verbose=True,
-        )
-        print("Environment created successfully!")
-    except Exception as e:
-        print(f"Failed to create environment: {e}")
-        import traceback
-
-        traceback.print_exc()
-        cleanup_environment()
-        return
+    env = pettingzoo_wrapper.make(
+        scenario=scenario,
+        config_file=args.config,
+        num_agents=args.num_agents,
+        resolution=args.resolution,
+        skip_frames=args.skip_frames,
+        timeout=args.timeout,
+        render_mode=render_mode,
+        reward_mode=args.reward_mode,
+        seed=args.seed,
+        port=args.port,
+    )
 
     try:
-        for episode in range(episodes):
-            print(f"\n--- Episode {episode + 1} ---")
+        agent0 = env.possible_agents[0]
+        print("Observation space:")
+        _print_space(env.observation_space(agent0), indent=2)
+        print("Action space:")
+        _print_space(env.action_space(agent0), indent=2)
 
-            episode_key = f"episode_{episode + 1}"
-            episode_buffer = {episode_key: []}
-            last_infos = None
+        for episode in range(args.episodes):
+            observations, infos = env.reset(seed=args.seed + episode)
+            for idx, agent in enumerate(env.agents):
+                env.action_space(agent).seed(args.seed + episode * 100 + idx)
 
-            # Reset environment
-            env.reset()
+            episode_rewards = dict.fromkeys(env.possible_agents, 0.0)
+            steps = 0
 
-            # Initialize episode statistics
-            episode_rewards = {agent: 0.0 for agent in env.agents}
-            terminations = {agent: False for agent in env.agents}
-            truncations = {agent: False for agent in env.agents}
-            episode_steps = 0
-            done = False
-
-            # Run episode
-            while not done:
-                # Choose random actions for each agent
-                actions = {}
-                for agent in env.agents:
-                    actions[agent] = env.action_space(agent).sample()
-
-                # Take step
+            while env.agents:
+                actions = {
+                    agent: env.action_space(agent).sample() for agent in env.agents
+                }
                 observations, rewards, terminations, truncations, infos = env.step(
                     actions
                 )
-
-                last_infos = infos
-                step_record = {}
-
-                # Update statistics
-                for i, agent in enumerate(env.agents):
-                    episode_rewards[agent] += rewards[agent]
-                    info = infos.get(agent, {}) or {}
-
-                    step_record[agent] = {
-                        "step": info.get("step", episode_steps),
-                        "dead": int(info.get("DEAD", 0)),
-                        "position_x": info.get("POSITION_X", None),
-                        "rewards": float(
-                            rewards.get(agent, 0.0)
-                        ),  # single reward for this step
-                        "actions": actions.get(
-                            agent, None
-                        ),  # single action for this step
-                        "observations": observations.get(
-                            agent, None
-                        ),  # single obs for this step
-                    }
-
-                episode_buffer[episode_key].append(step_record)
-
-                episode_steps += 1
-
-                # Render the environment
-                try:
+                for agent, reward in rewards.items():
+                    episode_rewards[agent] += float(reward)
+                steps += 1
+                if render_mode is not None:
                     env.render()
-                except Exception as e:
-                    print(f"Rendering error: {e}")
 
-                # Check if any agent is terminated or truncated
-                done = any(terminations.values()) or any(truncations.values())
-
-            # Print episode results
-            print(f"\nEpisode {episode + 1} Results:")
-            print("-" * 40)
-            for agent in env.agents:
-                total_reward = episode_rewards[agent]
-                terminated = terminations[agent]
-                truncated = truncations[agent]
-
-                print(f"  {agent}:")
-                print(f"    Total Reward: {total_reward:.2f}")
-                print(f"    Terminated: {terminated}")
-                print(f"    Truncated: {truncated}")
-                print(f"    Steps Completed: {episode_steps}")
-                print(
-                    f"    Agent steps: {last_infos.get(agent, {}).get('step', 'N/A') if last_infos else 'N/A'}"
-                )
-
-            print("=" * 40)
-
-    except Exception as e:
-        print(f"\nError during execution: {e}")
-        import traceback
-
-        traceback.print_exc()
+            summary = ", ".join(
+                f"{agent}={episode_rewards[agent]:.2f}" for agent in env.possible_agents
+            )
+            print(f"Episode {episode + 1}/{args.episodes} ({steps} steps): {summary}")
     finally:
-        # Clean up
-        cleanup_environment()
-        print(f"\nMulti-agent {scenario} example completed!")
+        env.close()
 
 
 if __name__ == "__main__":
