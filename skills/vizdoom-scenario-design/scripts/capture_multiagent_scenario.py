@@ -95,14 +95,18 @@ def scripted_action(n_buttons, rng):
     return (rng.random(n_buttons) < 0.3).astype(float).tolist()
 
 
+def ensure_audio_window(game, skip):
+    """Retain every tic between snapshots for the WAV export."""
+    if game.is_audio_buffer_enabled() and game.get_audio_buffer_size() < skip:
+        game.set_audio_buffer_size(skip)
+
+
 def player(idx, args, queue):
     # own process group, so the parent can stop the engine processes this player starts
     os.setpgrp()
     import vizdoom as vzd
     from vizdoom.pettingzoo_wrapper.core.base_env import configure_doom_game
-    from vizdoom.pettingzoo_wrapper.scenarios import SCENARIOS
 
-    spec = SCENARIOS.get(Path(args.cfg).stem.lower())
     game = configure_doom_game(
         config_path=str(args.cfg),
         resolution=args.resolution,
@@ -116,7 +120,6 @@ def player(idx, args, queue):
         port=args.port,
         netmode=0,
         agent_idx=idx,
-        player_colorsets=None if spec is None else spec.player_colorsets,
     )
     for var in (
         vzd.GameVariable.POSITION_X,
@@ -126,6 +129,7 @@ def player(idx, args, queue):
         game.add_available_game_variable(var)
     game.set_objects_info_enabled(True)
     game.set_screen_format(vzd.ScreenFormat.RGB24)
+    ensure_audio_window(game, args.skip)
     game.init()
     rate = (
         sampling_rate_hz(game.get_audio_sampling_rate())

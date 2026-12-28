@@ -86,6 +86,6 @@ contract, audio buffer of 4 tics, `-deathmatch +sv_norespawn 1`).
 ## Package copy: run `make -j` after editing a WAD or cfg
 
 `src/lib_python/CMakeLists.txt` copies `scenarios/` into `bin/pythonX/vizdoom/scenarios/`,
-and Python code that loads scenarios by name (`vizdoom.scenarios_path`, the PettingZoo
-`make(scenario=...)`) reads that copy. After rebuilding a WAD in `scenarios/`, run `make -j`
+and `Path(vizdoom.scenarios_path) / "multi_duel.cfg"` points into that copy. Pass a
+file path to PettingZoo `make(config_file=...)`. Relative paths use the working directory. After rebuilding a WAD in `scenarios/`, run `make -j`
 (or pass the source path explicitly) or you will test the old file.
