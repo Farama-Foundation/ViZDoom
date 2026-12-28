@@ -10,7 +10,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
+from gymnasium import spaces
+
+from vizdoom import Button
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -867,28 +871,1302 @@ def test_pytorch_example_compute_gae_stops_bootstrap_at_done(monkeypatch):
 
 
 def test_pettingzoo_wrapper_subpackage_layer_boundaries():
-    """Enforce one-way DAG: modalities -> core -> wrappers -> scenarios -> __init__."""
-    forbidden_targets = {
-        "modalities": frozenset({"core", "wrappers", "scenarios"}),
-        "core": frozenset({"wrappers", "scenarios"}),
-        "wrappers": frozenset({"modalities", "scenarios"}),
+    expected = {
+        "__init__.py",
+        "core/__init__.py",
+        "core/base_env.py",
+        "core/parallel_env.py",
+        "core/utils.py",
     }
-    prefix = "vizdoom.pettingzoo_wrapper."
-    for layer, banned in forbidden_targets.items():
-        layer_dir = PETTINGZOO_DIR / layer
-        assert layer_dir.is_dir(), f"Expected subpackage directory {layer_dir}"
-        for path in _iter_python_files(layer_dir):
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            for node in ast.walk(tree):
-                modules: list[str] = []
-                if isinstance(node, ast.Import):
-                    modules.extend(alias.name for alias in node.names)
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    modules.append(node.module)
-                for mod in modules:
-                    if mod.startswith(prefix):
-                        target = mod[len(prefix) :].split(".", 1)[0]
-                        assert target not in banned, (
-                            f"Architecture boundary violation: {path.relative_to(REPO_ROOT)} "
-                            f"(layer '{layer}') must not import '{mod}' (layer '{target}')"
-                        )
+    assert {
+        path.relative_to(PETTINGZOO_DIR).as_posix()
+        for path in _iter_python_files(PETTINGZOO_DIR)
+    } == expected
+    for path in _iter_python_files(PAPER_REPRO_DIR):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.module == "vizdoom.pettingzoo_wrapper"
+            ):
+                assert all(
+                    alias.name in {"make", "VizdoomParallelEnv"} for alias in node.names
+                )
+
+
+@pytest.fixture
+def paper_envs(monkeypatch):
+    pytest.importorskip("pettingzoo")
+    monkeypatch.syspath_prepend(str(REPO_ROOT))
+    from paper_repro.marl import envs
+
+    return envs
+
+
+def test_invalid_paper_recipe(paper_envs):
+    with pytest.raises(ValueError, match="Either 'scenario' or 'config_file'"):
+        paper_envs.make()
+    with pytest.raises(ValueError, match="Unknown scenario"):
+        paper_envs.make(scenario="nonexistent_scenario")
+
+
+class _ScriptedDuelEnv:
+    """Two-agent env that replays scripted info dicts (engine counters)."""
+
+    def __init__(self, reset_infos, step_infos):
+        self.possible_agents = ["agent_0", "agent_1"]
+        self.agents = list(self.possible_agents)
+        self.metadata = {}
+        self._reset_infos = reset_infos
+        self._steps = iter(step_infos)
+
+    def reset(self, seed=None, options=None):
+        return {a: None for a in self.agents}, self._reset_infos
+
+    def step(self, actions):
+        infos = next(self._steps)
+        done = {a: False for a in self.agents}
+        return (
+            {a: None for a in self.agents},
+            {a: 0.0 for a in self.agents},
+            done,
+            done,
+            infos,
+        )
+
+
+def _duel_info(frags=0, deaths=0, damage=0, taken=0, ammo=50):
+    return {
+        "FRAGCOUNT": float(frags),
+        "DEATHCOUNT": float(deaths),
+        "DAMAGECOUNT": float(damage),
+        "DAMAGE_TAKEN": float(taken),
+        "SELECTED_WEAPON_AMMO": float(ammo),
+    }
+
+
+def test_recovery_discards_stale_deltas_before_info_filter(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+
+    agents = ("agent_0", "agent_1")
+    before = {agent: _duel_info(frags=3, ammo=10) for agent in agents}
+    after = {
+        agent: {**_duel_info(), "recovery": True, "reset_info": _duel_info()}
+        for agent in agents
+    }
+    env = paper_envs.InternalInfoFilter(
+        DeathmatchRewardWrapper(_ScriptedDuelEnv(before, [after]))
+    )
+    env.reset()
+    _, rewards, _, _, infos = env.step({})
+    assert rewards == dict.fromkeys(agents, 0.0)
+    for info in infos.values():
+        assert info["recovery"] and "reset_info" not in info
+
+
+def test_deathmatch_reward_is_zero_sum_for_a_frag_and_charges_ammo(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+
+    idle = _duel_info()
+    env = _ScriptedDuelEnv(
+        {"agent_0": idle, "agent_1": idle},
+        [
+            # agent_0 fires one rocket (ammo 50 -> 49) and hits for 40 hp
+            {
+                "agent_0": _duel_info(damage=40, ammo=49),
+                "agent_1": _duel_info(taken=40),
+            },
+            # second rocket kills: +1 frag / +1 death
+            {
+                "agent_0": _duel_info(frags=1, damage=140, ammo=48),
+                "agent_1": _duel_info(deaths=1, taken=140),
+            },
+            # agent_1 respawns with refilled ammo: refills are free, and
+            # nothing else changed -> no reward for either agent
+            {
+                "agent_0": _duel_info(frags=1, damage=140, ammo=48),
+                "agent_1": _duel_info(deaths=1, taken=140, ammo=50),
+            },
+        ],
+    )
+    wrapped = DeathmatchRewardWrapper(env)
+    wrapped.reset()
+
+    _, r1, *_ = wrapped.step({})
+    assert r1["agent_0"] == pytest.approx(40 * 0.0025 - 0.005)
+    assert r1["agent_1"] == pytest.approx(-40 * 0.0025)
+
+    _, r2, *_ = wrapped.step({})
+    assert r2["agent_0"] == pytest.approx(1.0 + 100 * 0.0025 - 0.005)
+    assert r2["agent_1"] == pytest.approx(-1.0 - 100 * 0.0025)
+    # a full kill is worth at most 1.25 frag-equivalents, not 2 (old 0.01/hp)
+    assert r2["agent_0"] < 1.3
+
+    _, r3, *_ = wrapped.step({})
+    assert r3 == {"agent_0": 0.0, "agent_1": 0.0}
+
+
+def test_deathmatch_reward_penalizes_suicides_and_ignores_counter_resets(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+
+    idle = _duel_info()
+    env = _ScriptedDuelEnv(
+        {"agent_0": idle, "agent_1": idle},
+        [
+            # agent_0 blows itself up: ZDoom decrements FRAGCOUNT, DEATHCOUNT +1
+            {"agent_0": _duel_info(frags=-1, deaths=1, taken=100), "agent_1": idle},
+            # per-episode engine counters drop back to zero on a hidden reset:
+            # monotonic counters must not produce a (negative) reward
+            {"agent_0": _duel_info(frags=-1), "agent_1": idle},
+        ],
+    )
+    wrapped = DeathmatchRewardWrapper(env)
+    wrapped.reset()
+
+    _, r1, *_ = wrapped.step({})
+    assert r1["agent_0"] == pytest.approx(-1.0 - 1.0 - 100 * 0.0025)
+    assert r1["agent_1"] == 0.0
+
+    _, r2, *_ = wrapped.step({})
+    assert r2 == {"agent_0": 0.0, "agent_1": 0.0}
+
+
+def test_deathmatch_reward_does_not_bill_the_respawn_frame_as_ammo_spent(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+
+    idle = _duel_info(ammo=47)
+    env = _ScriptedDuelEnv(
+        {"agent_0": idle, "agent_1": idle},
+        [
+            # agent_0 dies (already rewarded by DEATHCOUNT), ammo still 47
+            {"agent_0": _duel_info(deaths=1, taken=100, ammo=47), "agent_1": idle},
+            # respawn frame: no weapon selected yet -> SELECTED_WEAPON_AMMO = -1
+            {"agent_0": _duel_info(deaths=1, taken=100, ammo=-1), "agent_1": idle},
+            # weapon back, ammo carried over
+            {"agent_0": _duel_info(deaths=1, taken=100, ammo=47), "agent_1": idle},
+            # a real shot afterwards is still charged
+            {"agent_0": _duel_info(deaths=1, taken=100, ammo=46), "agent_1": idle},
+        ],
+    )
+    wrapped = DeathmatchRewardWrapper(env)
+    wrapped.reset()
+    _, r1, *_ = wrapped.step({})
+    assert r1["agent_0"] == pytest.approx(-1.0 - 100 * 0.0025)
+    _, r2, *_ = wrapped.step({})
+    assert r2["agent_0"] == 0.0
+    _, r3, *_ = wrapped.step({})
+    assert r3["agent_0"] == 0.0
+    _, r4, *_ = wrapped.step({})
+    assert r4["agent_0"] == pytest.approx(-0.005)
+
+
+def test_deathmatch_reward_works_without_ammo_variable(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+
+    idle = {k: v for k, v in _duel_info().items() if k != "SELECTED_WEAPON_AMMO"}
+    hit = dict(idle, DAMAGECOUNT=10.0)
+    env = _ScriptedDuelEnv(
+        {"agent_0": idle, "agent_1": idle}, [{"agent_0": hit, "agent_1": idle}]
+    )
+    wrapped = DeathmatchRewardWrapper(env)
+    wrapped.reset()
+    _, rewards, *_ = wrapped.step({})
+    assert rewards["agent_0"] == pytest.approx(10 * 0.0025)
+
+
+class _ScriptedRoundEnv:
+    """Two-agent env replaying reset infos (one per reset) and step infos."""
+
+    def __init__(self, reset_infos, step_infos, truncate_at=None):
+        self.possible_agents = ["agent_0", "agent_1"]
+        self.agents = list(self.possible_agents)
+        self.metadata = {}
+        self._resets = iter(reset_infos)
+        self._steps = iter(step_infos)
+        self._truncate_at = truncate_at
+        self.reset_calls = 0
+        self.step_calls = 0
+
+    def reset(self, seed=None, options=None):
+        self.reset_calls += 1
+        return {a: None for a in self.agents}, next(self._resets)
+
+    def step(self, actions):
+        self.step_calls += 1
+        infos = next(self._steps)
+        truncated = (
+            self._truncate_at is not None and self.step_calls >= self._truncate_at
+        )
+        return (
+            {a: None for a in self.agents},
+            {a: 0.0 for a in self.agents},
+            {a: False for a in self.agents},
+            {a: truncated for a in self.agents},
+            infos,
+        )
+
+
+def _hs_info(
+    deaths=0, damage=0, taken=0, ammo=1, dead=0, yaw_mdeg=10000, fired=0, over=0
+):
+    return {
+        "DEATHCOUNT": float(deaths),
+        "DAMAGECOUNT": float(damage),
+        "DAMAGE_TAKEN": float(taken),
+        "SELECTED_WEAPON_AMMO": float(ammo),
+        "DEAD": float(dead),
+        "USER53": float(over),
+        "USER54": 0.0 if dead else 1.0,
+        "USER55": 1.0,
+        "USER56": float(fired),
+        "USER59": float(yaw_mdeg),
+    }
+
+
+def _hs_pair(shooter, hider):
+    return {"agent_0": shooter, "agent_1": hider}
+
+
+def test_hide_and_seek_round_outcome_is_zero_sum_with_damage_and_yaw_shaping(
+    paper_envs,
+):
+    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+
+    gamma, yaw_scale, dmg = 0.99, 0.05, 0.0025
+    env = _ScriptedRoundEnv(
+        [_hs_pair(_hs_info(yaw_mdeg=18000), _hs_info(ammo=0))],
+        [
+            # shooter turns towards the hider (18 -> 9 deg) and fires (USER56)
+            _hs_pair(_hs_info(yaw_mdeg=9000, ammo=0, fired=1), _hs_info(ammo=0)),
+            # splash for 40 hp
+            _hs_pair(
+                _hs_info(yaw_mdeg=9000, damage=40, ammo=0, fired=1),
+                _hs_info(ammo=0, taken=40),
+            ),
+            # kill: hider death ends the round
+            _hs_pair(
+                _hs_info(yaw_mdeg=9000, damage=140, ammo=0, fired=2),
+                _hs_info(ammo=0, taken=140, deaths=1),
+            ),
+        ],
+    )
+    wrapped = HideAndSeekRewardWrapper(env, gamma=gamma, yaw_shaping=yaw_scale)
+    _, infos = wrapped.reset()
+    assert infos["agent_0"]["hide_and_seek_role_code"] == 0.0
+    assert infos["agent_1"]["hide_and_seek_role_code"] == 1.0
+    assert infos["agent_0"]["hide_and_seek_spawn_retries"] == 0.0
+
+    _, r1, term, trunc, infos = wrapped.step({})
+    phi_prev, phi_now = -18000 / 1000 / 180, -9000 / 1000 / 180
+    assert r1["agent_0"] == pytest.approx(yaw_scale * (gamma * phi_now - phi_prev))
+    assert r1["agent_1"] == 0.0
+    assert infos["agent_0"]["hide_and_seek_rocket_shots"] == 1.0
+    assert not any(term.values())
+
+    _, r2, *_ = wrapped.step({})
+    assert r2["agent_0"] == pytest.approx(
+        40 * dmg + yaw_scale * (gamma * phi_now - phi_now)
+    )
+    assert r2["agent_1"] == pytest.approx(-40 * dmg)
+
+    _, r3, term, trunc, infos = wrapped.step({})
+    # terminal: phi(s') = 0, so the potential term is -phi(s)
+    assert r3["agent_0"] == pytest.approx(1.0 + 100 * dmg + yaw_scale * (0.0 - phi_now))
+    assert r3["agent_1"] == pytest.approx(-1.0 - 100 * dmg)
+    assert all(term.values()) and not any(trunc.values())
+    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 1.0  # shooter_win
+    assert infos["agent_0"]["hide_and_seek_rocket_shots"] == 2.0
+    assert wrapped.agents == []
+
+
+def test_hide_and_seek_budget_flag_ends_round_as_hider_escape(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+
+    idle = _hs_info(yaw_mdeg=0)
+    env = _ScriptedRoundEnv(
+        [_hs_pair(idle, _hs_info(ammo=0))],
+        [
+            _hs_pair(_hs_info(yaw_mdeg=0, fired=20, ammo=0), _hs_info(ammo=0)),
+            _hs_pair(_hs_info(yaw_mdeg=0, fired=20, ammo=0, over=1), _hs_info(ammo=0)),
+        ],
+    )
+    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
+    wrapped.reset()
+    _, r1, term, *_ = wrapped.step({})
+    assert r1 == {"agent_0": 0.0, "agent_1": 0.0}
+    assert not any(term.values())
+    _, r2, term, trunc, infos = wrapped.step({})
+    assert r2 == {"agent_0": -1.0, "agent_1": 1.0}
+    assert all(term.values()) and not any(trunc.values())
+    assert infos["agent_1"]["hide_and_seek_outcome_code"] == 3.0  # hider_escape
+
+
+def test_hide_and_seek_timeout_is_hider_escape_and_shooter_death_is_hider_win(
+    paper_envs,
+):
+    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+
+    idle = _hs_info(yaw_mdeg=0)
+    env = _ScriptedRoundEnv(
+        [_hs_pair(idle, idle), _hs_pair(idle, idle)],
+        [
+            _hs_pair(idle, idle),
+            _hs_pair(_hs_info(yaw_mdeg=0, deaths=1, dead=1), idle),
+        ],
+        truncate_at=1,
+    )
+    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
+    wrapped.reset()
+    _, rewards, term, trunc, infos = wrapped.step({})
+    assert rewards == {"agent_0": -1.0, "agent_1": 1.0}
+    assert all(trunc.values()) and not any(term.values())
+    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 3.0
+
+    wrapped.reset()
+    _, rewards, term, trunc, infos = wrapped.step({})
+    assert rewards == {"agent_0": -1.0, "agent_1": 1.0}
+    assert all(term.values())
+    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 2.0  # hider_win
+
+
+def test_hide_and_seek_rerolls_a_reset_with_a_telefragged_player(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+
+    stomped = _hs_pair(_hs_info(deaths=1, dead=1, taken=100), _hs_info(damage=100))
+    clean = _hs_pair(_hs_info(), _hs_info(ammo=0))
+    env = _ScriptedRoundEnv([stomped, clean], [_hs_pair(_hs_info(), _hs_info(ammo=0))])
+    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
+    _, infos = wrapped.reset()
+    assert env.reset_calls == 2
+    assert infos["agent_0"]["DEATHCOUNT"] == 0.0
+    assert infos["agent_0"]["hide_and_seek_spawn_retries"] == 1.0
+    # the stomp is not counted as a death of the new round
+    _, rewards, term, *_ = wrapped.step({})
+    assert rewards == {"agent_0": 0.0, "agent_1": 0.0}
+    assert not any(term.values())
+
+
+def test_hide_and_seek_pit_death_is_hider_suicide_and_pit_damage_is_not_shaped(
+    paper_envs,
+):
+    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+
+    idle = _hs_info(yaw_mdeg=0)
+    env = _ScriptedRoundEnv(
+        [_hs_pair(idle, _hs_info(ammo=0))],
+        # the hider takes 100 damage from the pit and dies; the shooter dealt nothing
+        [_hs_pair(idle, _hs_info(ammo=0, taken=100, deaths=1, dead=1))],
+    )
+    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
+    wrapped.reset()
+    _, rewards, term, _, infos = wrapped.step({})
+    assert rewards == {"agent_0": 1.0, "agent_1": -1.0}
+    assert all(term.values())
+    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 5.0  # hider_suicide
+
+
+def test_hide_and_seek_falls_back_to_ammo_drop_without_acs_counter(paper_envs):
+    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+
+    def bare(ammo, deaths=0):
+        return {"DEATHCOUNT": float(deaths), "SELECTED_WEAPON_AMMO": float(ammo)}
+
+    env = _ScriptedRoundEnv(
+        [_hs_pair(bare(1), bare(0))],
+        [
+            _hs_pair(bare(0), bare(0)),
+            _hs_pair(bare(1), bare(0)),
+            _hs_pair(bare(0), bare(0)),
+        ],
+    )
+    wrapped = HideAndSeekRewardWrapper(env)
+    wrapped.reset()
+    shots = [
+        wrapped.step({})[4]["agent_0"]["hide_and_seek_rocket_shots"] for _ in range(3)
+    ]
+    assert shots == [1.0, 1.0, 2.0]
+
+
+class _ScriptedInfoEnv:
+    """Two-agent env with fixed observations and scripted rewards/infos."""
+
+    metadata = {}
+
+    def __init__(self, observation, reset_infos, steps):
+        self.possible_agents = ["agent_0", "agent_1"]
+        self.agents = list(self.possible_agents)
+        self._observation = observation
+        self._reset_infos = reset_infos
+        self._steps = iter(steps)
+
+    def observation_space(self, agent):
+        if isinstance(self._observation, dict):
+            return spaces.Dict(
+                {
+                    key: spaces.Box(0, 255, shape=value.shape, dtype=np.uint8)
+                    for key, value in self._observation.items()
+                }
+            )
+        return spaces.Box(0, 255, shape=self._observation.shape, dtype=np.uint8)
+
+    def action_space(self, agent):
+        return spaces.Discrete(2)
+
+    def reset(self, seed=None, options=None):
+        infos = {agent: dict(info) for agent, info in self._reset_infos.items()}
+        return {agent: self._observation for agent in self.agents}, infos
+
+    def step(self, actions):
+        rewards, infos = next(self._steps)
+        done = {agent: False for agent in self.agents}
+        return (
+            {agent: self._observation for agent in self.agents},
+            dict(rewards),
+            done,
+            done,
+            {agent: dict(info) for agent, info in infos.items()},
+        )
+
+
+def test_vector_obs_adds_vector_next_to_the_image_observation(paper_envs):
+    from paper_repro.marl.envs.modalities.vector import (
+        SCENARIO_VECTOR_OBS,
+        VectorStateObservationWrapper,
+    )
+
+    spec = SCENARIO_VECTOR_OBS["health_gathering_multi_agent"]
+    image = np.zeros((4, 4, 3), dtype=np.uint8)
+    env = VectorStateObservationWrapper(
+        _ScriptedInfoEnv(
+            image,
+            {"agent_0": {"HEALTH": 100.0}, "agent_1": {"HEALTH": 50.0}},
+            [({}, {"agent_0": {"HEALTH": 80.0}, "agent_1": {"HEALTH": 20.0}})],
+        ),
+        spec,
+    )
+
+    space = env.observation_space("agent_0")
+    assert set(space.spaces) == {"observation", "vector"}
+    assert space["vector"].shape == (2,)
+
+    obs, _ = env.reset()
+    assert obs["agent_0"]["observation"] is image
+    # Own health first, then the other agents' in possible_agents order.
+    np.testing.assert_allclose(obs["agent_0"]["vector"], [1.0, 0.5])
+    np.testing.assert_allclose(obs["agent_1"]["vector"], [0.5, 1.0])
+
+    obs, *_ = env.step({"agent_0": 0, "agent_1": 0})
+    np.testing.assert_allclose(obs["agent_0"]["vector"], [0.8, 0.2])
+
+
+def test_vector_obs_keeps_existing_dict_observation_keys(paper_envs):
+    from paper_repro.marl.envs.modalities.vector import (
+        SCENARIO_VECTOR_OBS,
+        VectorStateObservationWrapper,
+    )
+
+    spec = SCENARIO_VECTOR_OBS["health_gathering_multi_agent"]
+    observation = {
+        "observation": np.zeros((4, 4, 3), dtype=np.uint8),
+        "audio": np.zeros((4, 4, 2), dtype=np.uint8),
+    }
+    env = VectorStateObservationWrapper(
+        _ScriptedInfoEnv(
+            observation,
+            {"agent_0": {"HEALTH": 100.0}, "agent_1": {"HEALTH": 100.0}},
+            [],
+        ),
+        spec,
+    )
+
+    assert set(env.observation_space("agent_0").spaces) == {
+        "observation",
+        "audio",
+        "vector",
+    }
+    obs, _ = env.reset()
+    assert set(obs["agent_0"]) == {"observation", "audio", "vector"}
+
+
+@pytest.mark.parametrize("agg, expected", [("sum", 3.0), ("mean", 1.5)])
+def test_shared_reward_pools_rewards_and_keeps_individual_reward(
+    paper_envs, agg, expected
+):
+    from paper_repro.marl.envs.wrappers.rewards import SharedRewardWrapper
+
+    env = SharedRewardWrapper(
+        _ScriptedInfoEnv(
+            np.zeros((4, 4, 3), dtype=np.uint8),
+            {"agent_0": {}, "agent_1": {}},
+            [({"agent_0": 2.0, "agent_1": 1.0}, {"agent_0": {}, "agent_1": {}})],
+        ),
+        agg=agg,
+    )
+
+    _, infos = env.reset()
+    assert infos["agent_0"]["individual_reward"] == 0.0
+    _, rewards, _, _, infos = env.step({"agent_0": 0, "agent_1": 0})
+    assert rewards == {"agent_0": expected, "agent_1": expected}
+    assert infos["agent_0"]["individual_reward"] == 2.0
+    assert infos["agent_1"]["individual_reward"] == 1.0
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX multiplayer backend")
+def test_health_gathering_vector_obs_with_continuous_actions(paper_envs):
+    env = paper_envs.make(
+        scenario="health_gathering_multi_agent",
+        num_agents=2,
+        resolution="160X120",
+        timeout=300,
+        barrier_timeout=10.0,
+        skip_frames=4,
+        async_mode=False,
+        ticrate=35,
+        seed=7,
+        port=48390,
+        verbose=False,
+        vector_obs=True,
+        continuous_actions=True,
+    )
+    try:
+        action_space = env.action_space("agent_0")
+        assert isinstance(action_space, spaces.Box)
+        obs, infos = env.reset(seed=7)
+        for agent in env.possible_agents:
+            assert set(obs[agent]) == {"observation", "vector"}
+            assert obs[agent]["vector"].shape == (2,)
+            assert obs[agent]["vector"][0] == pytest.approx(
+                infos[agent]["HEALTH"] / 100.0
+            )
+        actions = {
+            agent: np.ones(action_space.shape, dtype=np.float32) for agent in env.agents
+        }
+        obs, rewards, _, _, infos = env.step(actions)
+        assert set(rewards) == set(env.possible_agents)
+        assert all("death_penalty" in infos[agent] for agent in env.possible_agents)
+    finally:
+        env.close()
+
+
+def test_vector_obs_caches_observation_space_identity(paper_envs):
+    from paper_repro.marl.envs.modalities.vector import (
+        VectorObsSpec,
+        VectorStateObservationWrapper,
+    )
+
+    class _ImageEnv:
+        possible_agents = ["agent_0", "agent_1"]
+        agents = ["agent_0", "agent_1"]
+
+        def observation_space(self, agent):
+            return spaces.Box(0, 255, shape=(4, 4, 3), dtype=np.uint8)
+
+        def action_space(self, agent):
+            return spaces.Discrete(2)
+
+    wrapped = VectorStateObservationWrapper(
+        _ImageEnv(), VectorObsSpec(keys=("HEALTH",), scale={"HEALTH": 100.0})
+    )
+    assert wrapped.observation_space("agent_0") is wrapped.observation_space("agent_0")
+    assert wrapped.observation_space("agent_1") is wrapped.observation_space("agent_1")
+
+
+def test_passive_wrappers_retire_agents_and_preserve_terminal_rewards(paper_envs):
+    from paper_repro.marl.envs.modalities.vector import (
+        VectorObsSpec,
+        VectorStateObservationWrapper,
+    )
+    from paper_repro.marl.envs.wrappers.rewards import (
+        DeathmatchRewardWrapper,
+        SharedRewardWrapper,
+    )
+
+    step_infos = {
+        "agent_0": {
+            "FRAGCOUNT": 1.0,
+            "DEATHCOUNT": 0.0,
+            "DAMAGECOUNT": 100.0,
+            "DAMAGE_TAKEN": 0.0,
+            "SELECTED_WEAPON_AMMO": 9.0,
+            "HEALTH": 100.0,
+        },
+        "agent_1": {
+            "FRAGCOUNT": 0.0,
+            "DEATHCOUNT": 1.0,
+            "DAMAGECOUNT": 0.0,
+            "DAMAGE_TAKEN": 100.0,
+            "SELECTED_WEAPON_AMMO": 10.0,
+            "HEALTH": 0.0,
+        },
+    }
+    reset_infos = {
+        a: {
+            "FRAGCOUNT": 0.0,
+            "DEATHCOUNT": 0.0,
+            "DAMAGECOUNT": 0.0,
+            "DAMAGE_TAKEN": 0.0,
+            "SELECTED_WEAPON_AMMO": 10.0,
+            "HEALTH": 100.0,
+        }
+        for a in ("agent_0", "agent_1")
+    }
+
+    class _EndingEnv:
+        possible_agents = ["agent_0", "agent_1"]
+
+        def __init__(self):
+            self.agents = list(self.possible_agents)
+
+        def observation_space(self, agent):
+            return spaces.Box(0, 255, shape=(4, 4, 3), dtype=np.uint8)
+
+        def action_space(self, agent):
+            return spaces.Discrete(2)
+
+        def reset(self, seed=None, options=None):
+            self.agents = list(self.possible_agents)
+            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in self.agents}
+            return obs, {a: dict(info) for a, info in reset_infos.items()}
+
+        def step(self, actions):
+            if not self.agents:
+                return {}, {}, {}, {}, {}
+            acted = list(self.agents)
+            self.agents = []
+            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in acted}
+            return (
+                obs,
+                dict.fromkeys(acted, 0.0),
+                dict.fromkeys(acted, True),
+                dict.fromkeys(acted, False),
+                {a: dict(step_infos[a]) for a in acted},
+            )
+
+    base = _EndingEnv()
+    env = VectorStateObservationWrapper(
+        SharedRewardWrapper(DeathmatchRewardWrapper(base), agg="mean"),
+        VectorObsSpec(keys=("HEALTH",), scale={"HEALTH": 100.0}),
+    )
+
+    for _ in range(2):
+        obs, _ = env.reset()
+        assert env.agents == ["agent_0", "agent_1"]
+        assert set(obs) == {"agent_0", "agent_1"}
+        obs, rewards, term, trunc, infos = env.step({"agent_0": 0, "agent_1": 0})
+        assert env.agents == []
+        assert set(rewards) == {"agent_0", "agent_1"}
+        assert infos["agent_0"]["individual_reward"] > 0.0
+        assert infos["agent_1"]["individual_reward"] < 0.0
+        assert env.step({"agent_0": 0, "agent_1": 0}) == ({}, {}, {}, {}, {})
+
+
+@pytest.mark.parametrize("evaluation", [False, True])
+def test_communication_wrapper_sanitizes_hidden_vars_in_info_and_reset_info(
+    paper_envs, evaluation
+):
+    from paper_repro.marl.communication_eval_wrapper import CommunicationEvalWrapper
+    from paper_repro.marl.envs.modalities.communication import CommunicationWrapper
+    from paper_repro.marl.envs.modalities.vector import (
+        VectorObsSpec,
+        VectorStateObservationWrapper,
+    )
+
+    class _ChatBaseEnv:
+        possible_agents = ["agent_0", "agent_1"]
+        agents = ["agent_0", "agent_1"]
+        available_buttons = (
+            Button.MOVE_FORWARD,
+            Button.MOVE_BACKWARD,
+            Button.MOVE_LEFT,
+            Button.MOVE_RIGHT,
+            Button.TURN_LEFT,
+            Button.TURN_RIGHT,
+            Button.USE,
+        )
+
+        def action_space(self, agent):
+            return spaces.Discrete(1 << len(self.available_buttons))
+
+        def observation_space(self, agent):
+            return spaces.Box(0, 255, shape=(4, 4, 3), dtype=np.uint8)
+
+        def send_game_command(self, command, agent_id=0):
+            pass
+
+        def reset(self, seed=None, options=None):
+            self.agents = self.possible_agents[:]
+            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in self.agents}
+            infos = {
+                a: {
+                    "step": 0,
+                    "USER43": 2.0,
+                    "USER44": 0.0,
+                    "USER48": 1.0,
+                    "notifications": [""],
+                }
+                for a in self.agents
+            }
+            return obs, infos
+
+        def step(self, actions):
+            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in self.agents}
+            infos = {
+                a: {
+                    "step": 0,
+                    "recovery": True,
+                    "USER43": 2.0,
+                    "USER44": 0.0,
+                    "USER48": 1.0,
+                    "notifications": ["RED"],
+                    "reset_info": {"USER43": 99.0, "USER48": 88.0, "step": 0},
+                }
+                for a in self.agents
+            }
+            return (
+                obs,
+                dict.fromkeys(self.agents, 0.0),
+                dict.fromkeys(self.agents, False),
+                dict.fromkeys(self.agents, True),
+                infos,
+            )
+
+        def close(self):
+            pass
+
+    chat = (
+        CommunicationEvalWrapper(_ChatBaseEnv(), observer_info=True)
+        if evaluation
+        else CommunicationWrapper(_ChatBaseEnv())
+    )
+    wrapped = VectorStateObservationWrapper(
+        chat, VectorObsSpec(keys=("USER43", "USER48"))
+    )
+    obs, infos = wrapped.reset()
+    assert chat.state_space.contains(chat.state())
+    for agent in wrapped.possible_agents:
+        assert "USER43" not in infos[agent]
+        assert "USER48" not in infos[agent]
+        np.testing.assert_array_equal(
+            obs[agent]["vector"], np.zeros(4, dtype=np.float32)
+        )
+
+    clean = obs["agent_0"]["features"].copy()
+    obs, _, _, truncated, infos = wrapped.step(
+        {"agent_0": np.array([0, 1]), "agent_1": np.array([0, 0])}
+    )
+    assert all(truncated.values())
+    assert infos["agent_0"]["communication_messages_sent"] == 1
+    if evaluation:
+        assert infos["agent_0"]["communication_messages_delivered"] == 1
+    assert infos["agent_0"]["communication_send_available"] == 1
+    assert obs["agent_0"]["notifications"].any()
+    np.testing.assert_array_equal(obs["agent_0"]["features"], clean)
+    np.testing.assert_array_equal(chat.state()["features"][0], clean)
+    for agent in wrapped.possible_agents:
+        assert "USER43" not in infos[agent]
+        assert "USER48" not in infos[agent]
+        assert "USER43" not in infos[agent]["reset_info"]
+        assert "USER48" not in infos[agent]["reset_info"]
+        np.testing.assert_array_equal(
+            obs[agent]["vector"], np.zeros(4, dtype=np.float32)
+        )
+
+
+@pytest.mark.parametrize("stack", [1, 4])
+def test_spectrogram_preserves_frame_and_agent_order(paper_envs, monkeypatch, stack):
+    from unittest.mock import Mock
+
+    from paper_repro.marl.envs.modalities import audio
+
+    stereo_spectrogram = audio.stereo_spectrogram
+    transform = Mock(wraps=stereo_spectrogram)
+    monkeypatch.setattr(audio, "stereo_spectrogram", transform)
+
+    monkeypatch.setattr(
+        paper_envs.VizdoomParallelEnv, "_spawn_agent_worker_process", lambda self: None
+    )
+    env = paper_envs.make(
+        scenario="simple_tag_audio",
+        num_agents=4,
+        resolution="16X12",
+        frame_stack=stack,
+        apply_scenario_wrapper=False,
+    )
+    try:
+        core = env.unwrapped
+        assert core.audio_sampling_rate == 22050 and core.audio_buffer_size == 8
+        assert env.state_space.contains(env.state())
+        rng = np.random.default_rng(43)
+        expected = {}
+
+        def advance(reset):
+            frames = {}
+            for agent in core.agents:
+                pcm = rng.integers(-32768, 32768, (5040, 2), dtype=np.int16)
+                frames[agent] = {
+                    "observation": np.zeros((12, 16, 3), np.uint8),
+                    "audio": pcm,
+                }
+                plane = stereo_spectrogram(pcm, 12, 16)
+                expected[agent] = (
+                    [plane] * stack if reset else [*expected[agent][1:], plane]
+                )
+            return core._stack_observations(frames, reset=reset)
+
+        monkeypatch.setattr(core, "reset", lambda **kwargs: (advance(True), {}))
+
+        def step(actions):
+            recovery = bool(actions.get("recover"))
+            return (
+                advance(recovery),
+                {},
+                {},
+                {},
+                {a: {"recovery": recovery} for a in core.agents},
+            )
+
+        monkeypatch.setattr(core, "step", step)
+        assert transform.call_count == 0
+        for event in (
+            "reset",
+            "step",
+            "step",
+            "step",
+            "step",
+            "recovery",
+            "step",
+            "reset",
+        ):
+            transform.reset_mock()
+            obs = (
+                env.reset()[0]
+                if event == "reset"
+                else env.step({"recover": event == "recovery"})[0]
+            )
+            for agent, frame in obs.items():
+                assert env.observation_space(agent) is env.observation_space(agent)
+                assert env.observation_space(agent).contains(frame)
+                assert frame["audio"].shape == (12, 16, 2 * stack)
+                assert frame["audio"].dtype == np.uint8
+                np.testing.assert_array_equal(
+                    frame["audio"], np.concatenate(expected[agent], axis=-1)
+                )
+            state = env.state()
+            assert env.state_space.contains(state)
+            np.testing.assert_array_equal(
+                state["audio"],
+                np.concatenate([obs[a]["audio"] for a in env.possible_agents], axis=-1),
+            )
+            np.testing.assert_array_equal(
+                env.state_observation("agent_0")["audio"], obs["agent_0"]["audio"]
+            )
+            assert transform.call_count == len(core.agents)
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("prefix", ["pettingzoo_wrapper", "vizdoom.pettingzoo_wrapper"])
+@pytest.mark.parametrize(
+    "module,name",
+    [
+        ("modalities.audio", "stereo_spectrogram"),
+        ("audio_observations", "stereo_spectrogram"),
+        ("modalities.vector", "VectorObsSpec"),
+        ("vector_obs", "VectorObsSpec"),
+        ("modalities.communication", "CommunicationWrapper"),
+        ("communication", "CommunicationWrapper"),
+        ("wrappers.rewards", "DeathmatchRewardWrapper"),
+        ("reward_wrappers", "DeathmatchRewardWrapper"),
+        ("wrappers.common", "SharedRewardWrapper"),
+        ("info_wrappers", "SharedRewardWrapper"),
+        ("scenarios", "ScenarioSpec"),
+    ],
+)
+def test_legacy_env_pickle_globals(paper_envs, prefix, module, name):
+    import io
+
+    from paper_repro.marl.bot_eval_policy import _CompatUnpickler
+
+    obj = _CompatUnpickler(io.BytesIO(f"c{prefix}.{module}\n{name}\n.".encode())).load()
+    assert obj.__name__ == name
+    assert obj.__module__.startswith("paper_repro.marl.envs.")
+
+
+@pytest.mark.parametrize(
+    "args,shaped",
+    [
+        ([], True),
+        (["--config", "custom.cfg"], False),
+        (["--config", "custom.cfg", "--frag-shaping"], True),
+    ],
+)
+def test_ppo_rollout_consumes_frag_deltas_and_ignores_recovery(
+    monkeypatch, args, shaped
+):
+    pytest.importorskip("torch")
+    pytest.importorskip("pettingzoo")
+    monkeypatch.syspath_prepend(str(EXAMPLES_DIR))
+    from unittest.mock import Mock
+
+    from pettingzoo import ParallelEnv
+
+    import pettingzoo_learning as ppo
+
+    class Duel(_ScriptedInfoEnv, ParallelEnv):
+        def step(self, actions):
+            obs, rewards, terms, truncs, infos = super().step(actions)
+            if infos["agent_0"].get("recovery"):
+                self.agents = []
+                truncs = dict.fromkeys(infos, True)
+            return obs, rewards, terms, truncs, infos
+
+        def reset(self, seed=None, options=None):
+            self.agents = self.possible_agents[:]
+            return super().reset(seed, options)
+
+        def __init__(self, config_file, **kwargs):
+            assert config_file == (
+                Path("custom.cfg")
+                if args
+                else Path(ppo.vzd.scenarios_path) / "multi_duel.cfg"
+            )
+            raw = {"agent_0": 2.0, "agent_1": 3.0}
+            super().__init__(
+                np.zeros((64, 64, 3), np.uint8),
+                {a: {"FRAGCOUNT": 4} for a in raw},
+                [
+                    (raw, {"agent_0": {"FRAGCOUNT": 5}, "agent_1": {"FRAGCOUNT": 3}}),
+                    (
+                        dict.fromkeys(raw, 0.0),
+                        {a: {"FRAGCOUNT": 0, "recovery": True} for a in raw},
+                    ),
+                ],
+            )
+
+    spy = Mock(wraps=ppo.compute_gae)
+    monkeypatch.setattr(ppo, "compute_gae", spy)
+    monkeypatch.setattr(ppo.pettingzoo_wrapper, "VizdoomParallelEnv", Duel)
+    monkeypatch.setattr(
+        sys, "argv", ["ppo", *args, "--total-steps", "2", "--update-epochs", "0"]
+    )
+    ppo.main()
+    rewards, _, dones = spy.call_args.args[:3]
+    np.testing.assert_array_equal(dones.numpy(), [[0, 0], [1, 1]])
+    np.testing.assert_array_equal(
+        rewards.numpy(), [[1, -1] if shaped else [2, 3], [0, 0]]
+    )
+
+
+@pytest.mark.parametrize("prefix", ["pettingzoo_wrapper", "vizdoom.pettingzoo_wrapper"])
+def test_legacy_factory_partial_and_evaluator_globals(paper_envs, monkeypatch, prefix):
+    import io
+    import pickle
+    from functools import partial
+
+    from paper_repro import duel_validity_eval, eval_utils, hide_and_seek_validity
+    from paper_repro.marl.bot_eval_policy import _CompatUnpickler
+    from paper_repro.marl.envs.wrappers.rewards import DeathmatchRewardWrapper
+
+    def load(data):
+        return _CompatUnpickler(io.BytesIO(data)).load()
+
+    payload = pickle.dumps(partial(paper_envs.make, scenario="multi_duel"), protocol=0)
+    assert b"cpaper_repro.marl.envs\nmake\n" in payload
+    factory = load(
+        payload.replace(
+            b"cpaper_repro.marl.envs\nmake\n", f"c{prefix}\nmake\n".encode()
+        )
+    )
+    assert factory.func is paper_envs.make
+    monkeypatch.setattr(
+        paper_envs.VizdoomParallelEnv, "_spawn_agent_worker_process", lambda self: None
+    )
+    env = factory()
+    try:
+        assert isinstance(env.env, DeathmatchRewardWrapper)
+    finally:
+        env.close()
+    assert (
+        load(f"c{prefix}\nVizdoomParallelEnv\n.".encode())
+        is paper_envs.VizdoomParallelEnv
+    )
+    for module, symbol in [
+        ("eval_utils", eval_utils.make_env),
+        ("duel_validity_eval", duel_validity_eval.Job),
+        ("hide_and_seek_validity", hide_and_seek_validity.HSJob),
+    ]:
+        assert load(f"c{prefix}.{module}\n{symbol.__name__}\n.".encode()) is symbol
+    for retired in ("base_pettingzoo_env_pipes", "base_pettingzoo_env_shm"):
+        with pytest.raises(ModuleNotFoundError):
+            load(f"c{prefix}.{retired}\nVizdoomParallelEnv\n.".encode())
+
+
+@pytest.mark.parametrize("paper", [False, True])
+@pytest.mark.parametrize("mid_chain", [False, True])
+@pytest.mark.parametrize("invalid", [None, 42])
+def test_invalid_wrapper_closes_last_valid_env(
+    paper_envs, monkeypatch, paper, mid_chain, invalid
+):
+    from pettingzoo import ParallelEnv
+    from pettingzoo.utils.wrappers import BaseParallelWrapper
+
+    from vizdoom import pettingzoo_wrapper
+
+    closed = []
+
+    class Base(ParallelEnv):
+        audio_observations = False
+
+        def __init__(self, **kwargs):
+            pass
+
+        def close(self):
+            closed.append("base")
+
+    class Outer(BaseParallelWrapper):
+        def close(self):
+            closed.append("outer")
+            super().close()
+
+    factory = paper_envs if paper else pettingzoo_wrapper
+    monkeypatch.setattr(factory, "VizdoomParallelEnv", Base)
+    wrappers = [lambda env: invalid]
+    if mid_chain:
+        wrappers = [Outer, *wrappers, Outer]
+    with pytest.raises(TypeError, match="must return a ParallelEnv"):
+        factory.make(
+            config_file=str(REPO_ROOT / "scenarios/multi_duel.cfg"), wrappers=wrappers
+        )
+    assert closed == (["outer", "base"] if mid_chain else ["base"])
+
+
+def test_hide_and_seek_recovery_invalidates_round(paper_envs):
+    from unittest.mock import Mock
+
+    from paper_repro import hide_and_seek_validity as hs
+    from paper_repro.marl.envs.wrappers.rewards import HideAndSeekRewardWrapper
+
+    initial = _hs_pair(_hs_info(yaw_mdeg=80000), _hs_info())
+    recovered = _hs_pair(_hs_info(damage=100, fired=5), _hs_info())
+    for info in recovered.values():
+        info.update(recovery=True, reset_info=info.copy())
+    env = HideAndSeekRewardWrapper(
+        _ScriptedRoundEnv([initial], [recovered], truncate_at=1), yaw_shaping=1
+    )
+    env.reset()
+    transition = env.step({})
+    _, rewards, terms, truncs, infos = transition
+    assert not env.agents and not any(terms.values()) and all(truncs.values())
+    assert rewards == dict.fromkeys(initial, 0.0)
+    for info in infos.values():
+        assert hs.OUTCOME_NAMES[info["hide_and_seek_outcome_code"]] == "invalid"
+        assert info["hide_and_seek_rocket_shots"] == 0
+
+    replay = Mock()
+    replay.debug_status.return_value = {"recovery_count": 0}
+    replay.reset.return_value = (
+        {a: np.zeros((2, 2, 3), np.uint8) for a in initial},
+        {a: dict(POSITION_X=0, POSITION_Y=1) for a in initial},
+    )
+    replay.step.return_value = transition
+    controller = Mock()
+    controller.act.return_value = 0
+    controller.entropy.return_value = None
+    stats = hs.HSEpisodeStats(
+        1, "self", "a", "b", "none", "none", "deterministic", 42, 0
+    )
+    hs.run_round(
+        replay,
+        controller,
+        controller,
+        corruption="none",
+        focus="none",
+        deterministic=True,
+        button_names=["ATTACK"],
+        skip_frames=4,
+        rng=Mock(),
+        stats=stats,
+    )
+    assert (
+        stats.outcome == "invalid" and not stats.hider_survived and stats.frag_diff == 0
+    )
+    assert hs.summarize_condition([stats]) == {"episodes": 0, "invalid": 1}
+
+
+@pytest.fixture
+def hs_worker(paper_envs, monkeypatch):
+    """Run the real recipe and recovery path with a scripted worker connection."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    worker = SimpleNamespace(
+        events=[],
+        fail_next=None,
+        fail_after_command=set(),
+        dead_spawn=False,
+        timeout=False,
+    )
+
+    def spawn(core):
+        generation = core.debug_status()["recovery_count"]
+        conn = Mock()
+        core._parent_conn = conn
+
+        def receive():
+            request = conn.send.call_args.args[0]
+            cmd = request["cmd"]
+            worker.events.append((generation, request.get("command", cmd)))
+            if cmd == "command" and generation in worker.fail_after_command:
+                worker.fail_next = "reset"
+            if cmd in ("command", "close"):
+                return {"status": "ok"}
+            if not worker.dead_spawn and worker.fail_next == cmd:
+                worker.fail_next = None
+                raise EOFError("worker exited")
+            dead = worker.dead_spawn
+            worker.dead_spawn = False
+            infos = {
+                a: dict(_hs_info(dead=int(dead)), POSITION_X=0, POSITION_Y=1, USER60=0)
+                for a in core.possible_agents
+            }
+            return dict(
+                status="ok",
+                infos=infos,
+                rewards=dict.fromkeys(infos, 0.0),
+                terminations=dict.fromkeys(infos, False),
+                truncations=dict.fromkeys(infos, worker.timeout),
+            )
+
+        conn.recv.side_effect = receive
+
+    monkeypatch.setattr(
+        paper_envs.VizdoomParallelEnv, "_spawn_agent_worker_process", spawn
+    )
+    worker.env = paper_envs.make(
+        scenario="multi_duel_hide_and_seek", available_buttons=[Button.ATTACK]
+    )
+    try:
+        yield worker
+    finally:
+        worker.env.close()
+
+
+def test_reset_recovery_flag_clears_on_next_reset(hs_worker):
+    hs_worker.fail_next = "reset"
+    for expected in (True, False):
+        _, infos = hs_worker.env.reset()
+        assert all(info["recovery"] is expected for info in infos.values())
+
+
+def test_torchrl_recovery_info_stays_in_spec(hs_worker):
+    pz = pytest.importorskip("torchrl.envs.libs.pettingzoo")
+    adapter = pz.PettingZooWrapper(
+        env=hs_worker.env,
+        group_map=pz.MarlGroupMapType.ALL_IN_ONE_GROUP,
+        return_state=False,
+    )
+    try:
+        group = next(iter(adapter.group_map))
+
+        def check(td, recovered):
+            info = td[group, "info"]
+            assert "reset_info" not in info and "_hidden_reset" not in info
+            assert info["recovery"].reshape(-1).tolist() == [float(recovered)] * 2
+
+        reset = adapter.reset()
+        check(reset, False)
+        ordinary = adapter.rand_step(reset)["next"]
+        check(ordinary, False)
+        assert not ordinary["done"].any()
+        hs_worker.fail_next = "step"
+        recovered = adapter.rand_step(ordinary)["next"]
+        check(recovered, True)
+        assert recovered["truncated"].all()
+        assert not recovered[group, "reward"].any()
+        assert (recovered[group, "info", "hide_and_seek_outcome_code"] == 6).all()
+        check(adapter.reset(), False)
+    finally:
+        adapter.close()
+
+
+@pytest.mark.parametrize("codes", [[3, 6], [6], [3]])
+def test_training_excludes_invalid_hide_and_seek_rounds(paper_envs, codes):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("benchmarl")
+    from tensordict import TensorDict
+
+    from paper_repro.marl.training import WandbLoggingWrapper
+
+    logger = object.__new__(WandbLoggingWrapper)
+    logger.group_map = {"agents": ["agent_0", "agent_1"]}
+    logger.task_name = "multi_duel_hide_and_seek"
+    logger._skip_frames = 4
+    logger._ticrate = 35
+    rollouts = []
+    for code in codes:
+        length = 2 if code == 3 else 7
+        rollout = TensorDict({}, batch_size=[length])
+        rollout["next", "agents", "reward"] = torch.zeros(length, 2, 1)
+        outcome = torch.zeros(length, 2)
+        outcome[-1] = code
+        rollout["next", "agents", "info", "hide_and_seek_outcome_code"] = outcome
+        rollout["next", "agents", "info", "hide_and_seek_rocket_shots"] = (
+            torch.full_like(outcome, 3 if code == 3 else 99)
+        )
+        rollouts.append(rollout)
+    metrics = logger._evaluation_metrics(rollouts)
+    prefix = "eval/hide_and_seek/"
+    assert metrics[prefix + "invalid_fraction"] == codes.count(6) / len(codes)
+    if 3 in codes:
+        assert metrics[prefix + "episodes"] == 1
+        assert metrics[prefix + "escape_rate"] == 1
+        assert metrics[prefix + "hider_survival_time_seconds_mean"] == pytest.approx(
+            8 / 35
+        )
+        assert metrics[prefix + "diagnostics/shooter_rocket_shots_mean"] == 3
+    else:
+        assert {key for key in metrics if key.startswith(prefix)} == {
+            prefix + "invalid_fraction"
+        }
+
+
+@pytest.mark.parametrize("unstable", [False, True])
+def test_turret_restored_before_scoring_after_reset_recovery(hs_worker, unstable):
+    from unittest.mock import Mock
+
+    from paper_repro import hide_and_seek_validity as hs
+
+    hs_worker.timeout = True
+    hs_worker.dead_spawn = True
+    # Fail the second reset, inside the recipe's dead-spawn retry.
+    attempts = hs.MAX_RESET_RECOVERY_RETRIES + 1
+    hs_worker.fail_after_command = set(range(attempts)) if unstable else {0}
+    controller = Mock()
+    controller.act.return_value = 0
+    controller.entropy.return_value = None
+    stats = hs.HSEpisodeStats(
+        1, "turret", "turret:4000", "noop", "none", "none", "deterministic", 42, 0
+    )
+    hs.run_round(
+        hs_worker.env,
+        controller,
+        controller,
+        corruption="none",
+        focus="none",
+        deterministic=True,
+        button_names=["ATTACK"],
+        skip_frames=4,
+        rng=Mock(),
+        stats=stats,
+    )
+    command = "puke 10 4000"
+    assert hs_worker.events[:3] == [(0, command), (0, "reset"), (0, "reset")]
+    if unstable:
+        assert not stats.valid and stats.outcome == "invalid"
+        controller.act.assert_not_called()
+        assert [g for g, event in hs_worker.events if event == command] == list(
+            range(attempts)
+        )
+        assert hs_worker.env.debug_status()["recovery_count"] == attempts
+    else:
+        assert stats.valid and stats.outcome == "hider_escape"
+        assert hs_worker.events[-3:] == [(1, command), (1, "reset"), (1, "step")]

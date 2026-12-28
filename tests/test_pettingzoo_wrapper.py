@@ -17,11 +17,10 @@ if os.name != "posix":
 
 pytest.importorskip("pettingzoo")
 
+from pettingzoo import ParallelEnv  # noqa: E402
 from pettingzoo.test import parallel_api_test  # noqa: E402
-from pettingzoo.test.seed_test import (  # noqa: E402
-    check_environment_deterministic_parallel,
-)
 
+import vizdoom as vzd  # noqa: E402
 from vizdoom import pettingzoo_wrapper  # noqa: E402
 from vizdoom import Button, GameVariable  # noqa: E402
 from vizdoom.pettingzoo_wrapper.core import base_env as base_env_common  # noqa: E402
@@ -29,359 +28,15 @@ from vizdoom.pettingzoo_wrapper.core import parallel_env as backend  # noqa: E40
 from vizdoom.pettingzoo_wrapper.core.parallel_env import (  # noqa: E402
     _settle_game_after_reset,
 )
-from vizdoom.pettingzoo_wrapper.modalities.communication import (  # noqa: E402
-    CommunicationWrapper,
-)
-from vizdoom.pettingzoo_wrapper.modalities.vector import (  # noqa: E402
-    SCENARIO_VECTOR_OBS,
-    VectorObsSpec,
-    VectorStateObservationWrapper,
-)
-from vizdoom.pettingzoo_wrapper.wrappers.rewards import (  # noqa: E402
-    DeathmatchRewardWrapper,
-    HideAndSeekRewardWrapper,
-    SharedRewardWrapper,
-)
 
 
+_CFG = os.path.join(vzd.scenarios_path, "health_gathering_multi_agent.cfg")
 _PORTS = itertools.count(50290, 1000)
 
 
-class _ScriptedDuelEnv:
-    """Two-agent env that replays scripted info dicts (engine counters)."""
-
-    def __init__(self, reset_infos, step_infos):
-        self.possible_agents = ["agent_0", "agent_1"]
-        self.agents = list(self.possible_agents)
-        self.metadata = {}
-        self._reset_infos = reset_infos
-        self._steps = iter(step_infos)
-
-    def reset(self, seed=None, options=None):
-        return {a: None for a in self.agents}, self._reset_infos
-
-    def step(self, actions):
-        infos = next(self._steps)
-        done = {a: False for a in self.agents}
-        return (
-            {a: None for a in self.agents},
-            {a: 0.0 for a in self.agents},
-            done,
-            done,
-            infos,
-        )
-
-
-def _duel_info(frags=0, deaths=0, damage=0, taken=0, ammo=50):
-    return {
-        "FRAGCOUNT": float(frags),
-        "DEATHCOUNT": float(deaths),
-        "DAMAGECOUNT": float(damage),
-        "DAMAGE_TAKEN": float(taken),
-        "SELECTED_WEAPON_AMMO": float(ammo),
-    }
-
-
-def test_deathmatch_reward_is_zero_sum_for_a_frag_and_charges_ammo():
-    idle = _duel_info()
-    env = _ScriptedDuelEnv(
-        {"agent_0": idle, "agent_1": idle},
-        [
-            # agent_0 fires one rocket (ammo 50 -> 49) and hits for 40 hp
-            {
-                "agent_0": _duel_info(damage=40, ammo=49),
-                "agent_1": _duel_info(taken=40),
-            },
-            # second rocket kills: +1 frag / +1 death
-            {
-                "agent_0": _duel_info(frags=1, damage=140, ammo=48),
-                "agent_1": _duel_info(deaths=1, taken=140),
-            },
-            # agent_1 respawns with refilled ammo: refills are free, and
-            # nothing else changed -> no reward for either agent
-            {
-                "agent_0": _duel_info(frags=1, damage=140, ammo=48),
-                "agent_1": _duel_info(deaths=1, taken=140, ammo=50),
-            },
-        ],
-    )
-    wrapped = DeathmatchRewardWrapper(env)
-    wrapped.reset()
-
-    _, r1, *_ = wrapped.step({})
-    assert r1["agent_0"] == pytest.approx(40 * 0.0025 - 0.005)
-    assert r1["agent_1"] == pytest.approx(-40 * 0.0025)
-
-    _, r2, *_ = wrapped.step({})
-    assert r2["agent_0"] == pytest.approx(1.0 + 100 * 0.0025 - 0.005)
-    assert r2["agent_1"] == pytest.approx(-1.0 - 100 * 0.0025)
-    # a full kill is worth at most 1.25 frag-equivalents, not 2 (old 0.01/hp)
-    assert r2["agent_0"] < 1.3
-
-    _, r3, *_ = wrapped.step({})
-    assert r3 == {"agent_0": 0.0, "agent_1": 0.0}
-
-
-def test_deathmatch_reward_penalizes_suicides_and_ignores_counter_resets():
-    idle = _duel_info()
-    env = _ScriptedDuelEnv(
-        {"agent_0": idle, "agent_1": idle},
-        [
-            # agent_0 blows itself up: ZDoom decrements FRAGCOUNT, DEATHCOUNT +1
-            {"agent_0": _duel_info(frags=-1, deaths=1, taken=100), "agent_1": idle},
-            # per-episode engine counters drop back to zero on a hidden reset:
-            # monotonic counters must not produce a (negative) reward
-            {"agent_0": _duel_info(frags=-1), "agent_1": idle},
-        ],
-    )
-    wrapped = DeathmatchRewardWrapper(env)
-    wrapped.reset()
-
-    _, r1, *_ = wrapped.step({})
-    assert r1["agent_0"] == pytest.approx(-1.0 - 1.0 - 100 * 0.0025)
-    assert r1["agent_1"] == 0.0
-
-    _, r2, *_ = wrapped.step({})
-    assert r2 == {"agent_0": 0.0, "agent_1": 0.0}
-
-
-def test_deathmatch_reward_does_not_bill_the_respawn_frame_as_ammo_spent():
-    idle = _duel_info(ammo=47)
-    env = _ScriptedDuelEnv(
-        {"agent_0": idle, "agent_1": idle},
-        [
-            # agent_0 dies (already rewarded by DEATHCOUNT), ammo still 47
-            {"agent_0": _duel_info(deaths=1, taken=100, ammo=47), "agent_1": idle},
-            # respawn frame: no weapon selected yet -> SELECTED_WEAPON_AMMO = -1
-            {"agent_0": _duel_info(deaths=1, taken=100, ammo=-1), "agent_1": idle},
-            # weapon back, ammo carried over
-            {"agent_0": _duel_info(deaths=1, taken=100, ammo=47), "agent_1": idle},
-            # a real shot afterwards is still charged
-            {"agent_0": _duel_info(deaths=1, taken=100, ammo=46), "agent_1": idle},
-        ],
-    )
-    wrapped = DeathmatchRewardWrapper(env)
-    wrapped.reset()
-    _, r1, *_ = wrapped.step({})
-    assert r1["agent_0"] == pytest.approx(-1.0 - 100 * 0.0025)
-    _, r2, *_ = wrapped.step({})
-    assert r2["agent_0"] == 0.0
-    _, r3, *_ = wrapped.step({})
-    assert r3["agent_0"] == 0.0
-    _, r4, *_ = wrapped.step({})
-    assert r4["agent_0"] == pytest.approx(-0.005)
-
-
-def test_deathmatch_reward_works_without_ammo_variable():
-    idle = {k: v for k, v in _duel_info().items() if k != "SELECTED_WEAPON_AMMO"}
-    hit = dict(idle, DAMAGECOUNT=10.0)
-    env = _ScriptedDuelEnv(
-        {"agent_0": idle, "agent_1": idle}, [{"agent_0": hit, "agent_1": idle}]
-    )
-    wrapped = DeathmatchRewardWrapper(env)
-    wrapped.reset()
-    _, rewards, *_ = wrapped.step({})
-    assert rewards["agent_0"] == pytest.approx(10 * 0.0025)
-
-
-class _ScriptedRoundEnv:
-    """Two-agent env replaying reset infos (one per reset) and step infos."""
-
-    def __init__(self, reset_infos, step_infos, truncate_at=None):
-        self.possible_agents = ["agent_0", "agent_1"]
-        self.agents = list(self.possible_agents)
-        self.metadata = {}
-        self._resets = iter(reset_infos)
-        self._steps = iter(step_infos)
-        self._truncate_at = truncate_at
-        self.reset_calls = 0
-        self.step_calls = 0
-
-    def reset(self, seed=None, options=None):
-        self.reset_calls += 1
-        return {a: None for a in self.agents}, next(self._resets)
-
-    def step(self, actions):
-        self.step_calls += 1
-        infos = next(self._steps)
-        truncated = (
-            self._truncate_at is not None and self.step_calls >= self._truncate_at
-        )
-        return (
-            {a: None for a in self.agents},
-            {a: 0.0 for a in self.agents},
-            {a: False for a in self.agents},
-            {a: truncated for a in self.agents},
-            infos,
-        )
-
-
-def _hs_info(
-    deaths=0, damage=0, taken=0, ammo=1, dead=0, yaw_mdeg=10000, fired=0, over=0
-):
-    return {
-        "DEATHCOUNT": float(deaths),
-        "DAMAGECOUNT": float(damage),
-        "DAMAGE_TAKEN": float(taken),
-        "SELECTED_WEAPON_AMMO": float(ammo),
-        "DEAD": float(dead),
-        "USER53": float(over),
-        "USER54": 0.0 if dead else 1.0,
-        "USER55": 1.0,
-        "USER56": float(fired),
-        "USER59": float(yaw_mdeg),
-    }
-
-
-def _hs_pair(shooter, hider):
-    return {"agent_0": shooter, "agent_1": hider}
-
-
-def test_hide_and_seek_round_outcome_is_zero_sum_with_damage_and_yaw_shaping():
-    gamma, yaw_scale, dmg = 0.99, 0.05, 0.0025
-    env = _ScriptedRoundEnv(
-        [_hs_pair(_hs_info(yaw_mdeg=18000), _hs_info(ammo=0))],
-        [
-            # shooter turns towards the hider (18 -> 9 deg) and fires (USER56)
-            _hs_pair(_hs_info(yaw_mdeg=9000, ammo=0, fired=1), _hs_info(ammo=0)),
-            # splash for 40 hp
-            _hs_pair(
-                _hs_info(yaw_mdeg=9000, damage=40, ammo=0, fired=1),
-                _hs_info(ammo=0, taken=40),
-            ),
-            # kill: hider death ends the round
-            _hs_pair(
-                _hs_info(yaw_mdeg=9000, damage=140, ammo=0, fired=2),
-                _hs_info(ammo=0, taken=140, deaths=1),
-            ),
-        ],
-    )
-    wrapped = HideAndSeekRewardWrapper(env, gamma=gamma, yaw_shaping=yaw_scale)
-    _, infos = wrapped.reset()
-    assert infos["agent_0"]["hide_and_seek_role_code"] == 0.0
-    assert infos["agent_1"]["hide_and_seek_role_code"] == 1.0
-    assert infos["agent_0"]["hide_and_seek_spawn_retries"] == 0.0
-
-    _, r1, term, trunc, infos = wrapped.step({})
-    phi_prev, phi_now = -18000 / 1000 / 180, -9000 / 1000 / 180
-    assert r1["agent_0"] == pytest.approx(yaw_scale * (gamma * phi_now - phi_prev))
-    assert r1["agent_1"] == 0.0
-    assert infos["agent_0"]["hide_and_seek_rocket_shots"] == 1.0
-    assert not any(term.values())
-
-    _, r2, *_ = wrapped.step({})
-    assert r2["agent_0"] == pytest.approx(
-        40 * dmg + yaw_scale * (gamma * phi_now - phi_now)
-    )
-    assert r2["agent_1"] == pytest.approx(-40 * dmg)
-
-    _, r3, term, trunc, infos = wrapped.step({})
-    # terminal: phi(s') = 0, so the potential term is -phi(s)
-    assert r3["agent_0"] == pytest.approx(1.0 + 100 * dmg + yaw_scale * (0.0 - phi_now))
-    assert r3["agent_1"] == pytest.approx(-1.0 - 100 * dmg)
-    assert all(term.values()) and not any(trunc.values())
-    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 1.0  # shooter_win
-    assert infos["agent_0"]["hide_and_seek_rocket_shots"] == 2.0
-    assert wrapped.agents == []
-
-
-def test_hide_and_seek_budget_flag_ends_round_as_hider_escape():
-    idle = _hs_info(yaw_mdeg=0)
-    env = _ScriptedRoundEnv(
-        [_hs_pair(idle, _hs_info(ammo=0))],
-        [
-            _hs_pair(_hs_info(yaw_mdeg=0, fired=20, ammo=0), _hs_info(ammo=0)),
-            _hs_pair(_hs_info(yaw_mdeg=0, fired=20, ammo=0, over=1), _hs_info(ammo=0)),
-        ],
-    )
-    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
-    wrapped.reset()
-    _, r1, term, *_ = wrapped.step({})
-    assert r1 == {"agent_0": 0.0, "agent_1": 0.0}
-    assert not any(term.values())
-    _, r2, term, trunc, infos = wrapped.step({})
-    assert r2 == {"agent_0": -1.0, "agent_1": 1.0}
-    assert all(term.values()) and not any(trunc.values())
-    assert infos["agent_1"]["hide_and_seek_outcome_code"] == 3.0  # hider_escape
-
-
-def test_hide_and_seek_timeout_is_hider_escape_and_shooter_death_is_hider_win():
-    idle = _hs_info(yaw_mdeg=0)
-    env = _ScriptedRoundEnv(
-        [_hs_pair(idle, idle), _hs_pair(idle, idle)],
-        [
-            _hs_pair(idle, idle),
-            _hs_pair(_hs_info(yaw_mdeg=0, deaths=1, dead=1), idle),
-        ],
-        truncate_at=1,
-    )
-    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
-    wrapped.reset()
-    _, rewards, term, trunc, infos = wrapped.step({})
-    assert rewards == {"agent_0": -1.0, "agent_1": 1.0}
-    assert all(trunc.values()) and not any(term.values())
-    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 3.0
-
-    wrapped.reset()
-    _, rewards, term, trunc, infos = wrapped.step({})
-    assert rewards == {"agent_0": -1.0, "agent_1": 1.0}
-    assert all(term.values())
-    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 2.0  # hider_win
-
-
-def test_hide_and_seek_rerolls_a_reset_with_a_telefragged_player():
-    stomped = _hs_pair(_hs_info(deaths=1, dead=1, taken=100), _hs_info(damage=100))
-    clean = _hs_pair(_hs_info(), _hs_info(ammo=0))
-    env = _ScriptedRoundEnv([stomped, clean], [_hs_pair(_hs_info(), _hs_info(ammo=0))])
-    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
-    _, infos = wrapped.reset()
-    assert env.reset_calls == 2
-    assert infos["agent_0"]["DEATHCOUNT"] == 0.0
-    assert infos["agent_0"]["hide_and_seek_spawn_retries"] == 1.0
-    # the stomp is not counted as a death of the new round
-    _, rewards, term, *_ = wrapped.step({})
-    assert rewards == {"agent_0": 0.0, "agent_1": 0.0}
-    assert not any(term.values())
-
-
-def test_hide_and_seek_pit_death_is_hider_suicide_and_pit_damage_is_not_shaped():
-    idle = _hs_info(yaw_mdeg=0)
-    env = _ScriptedRoundEnv(
-        [_hs_pair(idle, _hs_info(ammo=0))],
-        # the hider takes 100 damage from the pit and dies; the shooter dealt nothing
-        [_hs_pair(idle, _hs_info(ammo=0, taken=100, deaths=1, dead=1))],
-    )
-    wrapped = HideAndSeekRewardWrapper(env, yaw_shaping=0.0)
-    wrapped.reset()
-    _, rewards, term, _, infos = wrapped.step({})
-    assert rewards == {"agent_0": 1.0, "agent_1": -1.0}
-    assert all(term.values())
-    assert infos["agent_0"]["hide_and_seek_outcome_code"] == 5.0  # hider_suicide
-
-
-def test_hide_and_seek_falls_back_to_ammo_drop_without_acs_counter():
-    def bare(ammo, deaths=0):
-        return {"DEATHCOUNT": float(deaths), "SELECTED_WEAPON_AMMO": float(ammo)}
-
-    env = _ScriptedRoundEnv(
-        [_hs_pair(bare(1), bare(0))],
-        [
-            _hs_pair(bare(0), bare(0)),
-            _hs_pair(bare(1), bare(0)),
-            _hs_pair(bare(0), bare(0)),
-        ],
-    )
-    wrapped = HideAndSeekRewardWrapper(env)
-    wrapped.reset()
-    shots = [
-        wrapped.step({})[4]["agent_0"]["hide_and_seek_rocket_shots"] for _ in range(3)
-    ]
-    assert shots == [1.0, 1.0, 2.0]
-
-
-def _make_test_env(seed: Optional[int] = None):
+def _make_test_env(seed: Optional[int] = None, **kwargs):
     return pettingzoo_wrapper.make(
-        scenario="health_gathering_multi_agent",
+        config_file=_CFG,
         num_agents=2,
         resolution="160X120",
         timeout=300,
@@ -392,41 +47,102 @@ def _make_test_env(seed: Optional[int] = None):
         seed=seed,
         port=next(_PORTS),
         verbose=False,
+        **kwargs,
     )
 
 
-def test_pettingzoo_parallel_api():
-    env = _make_test_env(seed=123)
+@pytest.mark.parametrize("audio,stack", [(False, 1), (True, 1), (True, 3)])
+def test_pettingzoo_parallel_api(audio, stack):
+    env = _make_test_env(
+        seed=123,
+        audio_observations=audio,
+        frame_stack=stack,
+        audio_sampling_rate=vzd.SamplingRate.SR_22050,
+        audio_buffer_size=2,
+    )
     try:
         parallel_api_test(env, num_cycles=25)
+        obs, _ = env.reset(seed=123)
+        assert env.state_space.contains(env.state())
+        for agent, frame in obs.items():
+            assert env.observation_space(agent).contains(frame)
+            if audio:
+                assert frame["audio"].shape == (1260, 2 * stack)
+                assert frame["audio"].dtype == np.int16
     finally:
         env.close()
 
 
-@pytest.mark.flaky(reruns=3)
 def test_pettingzoo_parallel_seed():
-    env1 = _make_test_env()
-    env2 = _make_test_env()
+    # Peer-to-peer timing can change when the client applies a movement command.
+    env1 = _make_test_env(netmode=1)
+    env2 = _make_test_env(netmode=1)
     try:
-        check_environment_deterministic_parallel(env1, env2, num_cycles=10)
+        rng = np.random.default_rng(42)
+        obs1, infos1 = env1.reset(seed=42)
+        obs2, infos2 = env2.reset(seed=42)
+        assert infos1 == infos2
+        assert all(info["recovery"] is False for info in infos1.values())
+        for agent in env1.possible_agents:
+            np.testing.assert_array_equal(obs1[agent], obs2[agent])
+        steps = 0
+        while env1.agents and steps < 10:
+            assert env1.agents == env2.agents
+            actions = {
+                a: int(rng.integers(env1.action_space(a).n)) for a in env1.agents
+            }
+            obs1, rewards1, terms1, truncs1, infos1 = env1.step(actions)
+            obs2, rewards2, terms2, truncs2, infos2 = env2.step(actions)
+            for agent in actions:
+                np.testing.assert_array_equal(obs1[agent], obs2[agent])
+            assert rewards1 == rewards2
+            assert terms1 == terms2 == dict.fromkeys(actions, False)
+            assert truncs1 == truncs2 == dict.fromkeys(actions, False)
+            assert infos1 == infos2
+            assert all(info["recovery"] is False for info in infos1.values())
+            steps += 1
+        assert steps == 10
     finally:
         env1.close()
         env2.close()
 
 
-def test_base_env_exposes_direct_continuous_button_vector(monkeypatch):
+def test_peer_to_peer_seed_reset(monkeypatch):
+    launched = []
+
+    def spawn(env):
+        launched.append((env.netmode, env.debug_status()["seed"]))
+        env._parent_conn = Mock()
+
     monkeypatch.setattr(
-        base_env_common,
-        "discover_buttons",
-        lambda _path: [
+        backend.VizdoomParallelEnv, "_spawn_agent_worker_process", spawn
+    )
+    env = _make_test_env(seed=17)
+    monkeypatch.setattr(
+        env,
+        "_recv_message",
+        lambda **kwargs: {"infos": {a: {} for a in env.possible_agents}},
+    )
+    try:
+        for seed in (17, 42, 42):
+            env.agents = []
+            obs, _ = env.reset(seed=seed)
+            assert env.agents == env.possible_agents
+            assert all(env.observation_space(a).contains(obs[a]) for a in env.agents)
+        assert launched == [(0, 17), (0, 42)]
+    finally:
+        env.close()
+
+
+def test_base_env_exposes_direct_continuous_button_vector():
+    env = base_env_common.VizdoomParallelEnvBase(
+        available_buttons=[
             Button.TURN_LEFT_RIGHT_DELTA,
             Button.MOVE_LEFT,
             Button.MOVE_RIGHT,
             Button.ATTACK,
         ],
-    )
-    env = base_env_common.VizdoomParallelEnvBase(
-        config_file="unused.cfg",
+        config_file=_CFG,
         num_agents=2,
         skip_frames=4,
     )
@@ -442,14 +158,10 @@ def test_base_env_exposes_direct_continuous_button_vector(monkeypatch):
     ]
 
 
-def test_base_env_exposes_joint_categorical_binary_actions(monkeypatch):
-    monkeypatch.setattr(
-        base_env_common,
-        "discover_buttons",
-        lambda _path: [Button.MOVE_LEFT, Button.MOVE_RIGHT, Button.ATTACK],
-    )
+def test_base_env_exposes_joint_categorical_binary_actions():
     env = base_env_common.VizdoomParallelEnvBase(
-        config_file="unused.cfg",
+        available_buttons=[Button.MOVE_LEFT, Button.MOVE_RIGHT, Button.ATTACK],
+        config_file=_CFG,
         num_agents=2,
         skip_frames=4,
     )
@@ -462,14 +174,10 @@ def test_base_env_exposes_joint_categorical_binary_actions(monkeypatch):
     assert env._encode_env_action(7) == [1.0, 1.0, 1.0]
 
 
-def test_base_env_continuous_actions_opt_in_for_binary_buttons(monkeypatch):
-    monkeypatch.setattr(
-        base_env_common,
-        "discover_buttons",
-        lambda _path: [Button.MOVE_LEFT, Button.MOVE_RIGHT, Button.ATTACK],
-    )
+def test_base_env_continuous_actions_opt_in_for_binary_buttons():
     env = base_env_common.VizdoomParallelEnvBase(
-        config_file="unused.cfg",
+        available_buttons=[Button.MOVE_LEFT, Button.MOVE_RIGHT, Button.ATTACK],
+        config_file=_CFG,
         num_agents=2,
         skip_frames=4,
         continuous_actions=True,
@@ -484,162 +192,7 @@ def test_base_env_continuous_actions_opt_in_for_binary_buttons(monkeypatch):
     assert env._encode_env_action(np.asarray([0.2, 0.5, 0.9])) == [0.0, 1.0, 1.0]
 
 
-class _ScriptedInfoEnv:
-    """Two-agent env with fixed observations and scripted rewards/infos."""
-
-    metadata = {}
-
-    def __init__(self, observation, reset_infos, steps):
-        self.possible_agents = ["agent_0", "agent_1"]
-        self.agents = list(self.possible_agents)
-        self._observation = observation
-        self._reset_infos = reset_infos
-        self._steps = iter(steps)
-
-    def observation_space(self, agent):
-        if isinstance(self._observation, dict):
-            return base_env_common.spaces.Dict(
-                {
-                    key: base_env_common.spaces.Box(
-                        0, 255, shape=value.shape, dtype=np.uint8
-                    )
-                    for key, value in self._observation.items()
-                }
-            )
-        return base_env_common.spaces.Box(
-            0, 255, shape=self._observation.shape, dtype=np.uint8
-        )
-
-    def action_space(self, agent):
-        return base_env_common.spaces.Discrete(2)
-
-    def reset(self, seed=None, options=None):
-        infos = {agent: dict(info) for agent, info in self._reset_infos.items()}
-        return {agent: self._observation for agent in self.agents}, infos
-
-    def step(self, actions):
-        rewards, infos = next(self._steps)
-        done = {agent: False for agent in self.agents}
-        return (
-            {agent: self._observation for agent in self.agents},
-            dict(rewards),
-            done,
-            done,
-            {agent: dict(info) for agent, info in infos.items()},
-        )
-
-
-def test_vector_obs_adds_vector_next_to_the_image_observation():
-    spec = SCENARIO_VECTOR_OBS["health_gathering_multi_agent"]
-    image = np.zeros((4, 4, 3), dtype=np.uint8)
-    env = VectorStateObservationWrapper(
-        _ScriptedInfoEnv(
-            image,
-            {"agent_0": {"HEALTH": 100.0}, "agent_1": {"HEALTH": 50.0}},
-            [({}, {"agent_0": {"HEALTH": 80.0}, "agent_1": {"HEALTH": 20.0}})],
-        ),
-        spec,
-    )
-
-    space = env.observation_space("agent_0")
-    assert set(space.spaces) == {"observation", "vector"}
-    assert space["vector"].shape == (2,)
-
-    obs, _ = env.reset()
-    assert obs["agent_0"]["observation"] is image
-    # Own health first, then the other agents' in possible_agents order.
-    np.testing.assert_allclose(obs["agent_0"]["vector"], [1.0, 0.5])
-    np.testing.assert_allclose(obs["agent_1"]["vector"], [0.5, 1.0])
-
-    obs, *_ = env.step({"agent_0": 0, "agent_1": 0})
-    np.testing.assert_allclose(obs["agent_0"]["vector"], [0.8, 0.2])
-
-
-def test_vector_obs_keeps_existing_dict_observation_keys():
-    spec = SCENARIO_VECTOR_OBS["health_gathering_multi_agent"]
-    observation = {
-        "observation": np.zeros((4, 4, 3), dtype=np.uint8),
-        "audio": np.zeros((4, 4, 2), dtype=np.uint8),
-    }
-    env = VectorStateObservationWrapper(
-        _ScriptedInfoEnv(
-            observation,
-            {"agent_0": {"HEALTH": 100.0}, "agent_1": {"HEALTH": 100.0}},
-            [],
-        ),
-        spec,
-    )
-
-    assert set(env.observation_space("agent_0").spaces) == {
-        "observation",
-        "audio",
-        "vector",
-    }
-    obs, _ = env.reset()
-    assert set(obs["agent_0"]) == {"observation", "audio", "vector"}
-
-
-@pytest.mark.parametrize("agg, expected", [("sum", 3.0), ("mean", 1.5)])
-def test_shared_reward_pools_rewards_and_keeps_individual_reward(agg, expected):
-    env = SharedRewardWrapper(
-        _ScriptedInfoEnv(
-            np.zeros((4, 4, 3), dtype=np.uint8),
-            {"agent_0": {}, "agent_1": {}},
-            [({"agent_0": 2.0, "agent_1": 1.0}, {"agent_0": {}, "agent_1": {}})],
-        ),
-        agg=agg,
-    )
-
-    _, infos = env.reset()
-    assert infos["agent_0"]["individual_reward"] == 0.0
-    _, rewards, _, _, infos = env.step({"agent_0": 0, "agent_1": 0})
-    assert rewards == {"agent_0": expected, "agent_1": expected}
-    assert infos["agent_0"]["individual_reward"] == 2.0
-    assert infos["agent_1"]["individual_reward"] == 1.0
-
-
-def test_health_gathering_vector_obs_with_continuous_actions():
-    env = pettingzoo_wrapper.make(
-        scenario="health_gathering_multi_agent",
-        num_agents=2,
-        resolution="160X120",
-        timeout=300,
-        barrier_timeout=10.0,
-        skip_frames=4,
-        async_mode=False,
-        ticrate=35,
-        seed=7,
-        port=next(_PORTS),
-        verbose=False,
-        vector_obs=True,
-        continuous_actions=True,
-    )
-    try:
-        action_space = env.action_space("agent_0")
-        assert isinstance(action_space, base_env_common.spaces.Box)
-        obs, infos = env.reset(seed=7)
-        for agent in env.possible_agents:
-            assert set(obs[agent]) == {"observation", "vector"}
-            assert obs[agent]["vector"].shape == (2,)
-            assert obs[agent]["vector"][0] == pytest.approx(
-                infos[agent]["HEALTH"] / 100.0
-            )
-        actions = {
-            agent: np.ones(action_space.shape, dtype=np.float32) for agent in env.agents
-        }
-        obs, rewards, _, _, infos = env.step(actions)
-        assert set(rewards) == set(env.possible_agents)
-        assert all("death_penalty" in infos[agent] for agent in env.possible_agents)
-    finally:
-        env.close()
-
-
-def test_base_env_uses_checkpoint_buttons_over_current_scenario(monkeypatch):
-    monkeypatch.setattr(
-        base_env_common,
-        "discover_buttons",
-        lambda _path: [Button.MOVE_LEFT, Button.MOVE_RIGHT, Button.ATTACK],
-    )
+def test_base_env_uses_checkpoint_buttons_over_current_scenario():
     checkpoint_buttons = [
         Button.MOVE_LEFT,
         Button.MOVE_RIGHT,
@@ -649,7 +202,7 @@ def test_base_env_uses_checkpoint_buttons_over_current_scenario(monkeypatch):
     ]
 
     env = base_env_common.VizdoomParallelEnvBase(
-        config_file="unused.cfg",
+        config_file=_CFG,
         num_agents=2,
         available_buttons=checkpoint_buttons,
     )
@@ -658,12 +211,10 @@ def test_base_env_uses_checkpoint_buttons_over_current_scenario(monkeypatch):
     assert env.action_space("agent_0").n == 32
 
 
-def test_base_env_stacks_frames(monkeypatch):
-    monkeypatch.setattr(
-        base_env_common, "discover_buttons", lambda _path: [Button.ATTACK]
-    )
+def test_base_env_stacks_frames():
     env = base_env_common.VizdoomParallelEnvBase(
-        config_file="unused.cfg",
+        available_buttons=[Button.ATTACK],
+        config_file=_CFG,
         num_agents=1,
         resolution="4X3",
         frame_stack=4,
@@ -685,7 +236,7 @@ def test_base_env_stacks_frames(monkeypatch):
 @pytest.mark.parametrize("audio", [False, True])
 def test_base_env_modality_stacking_state_and_rendering(audio, frame_stack):
     env = base_env_common.VizdoomParallelEnvBase(
-        config_file="unused.cfg",
+        config_file=_CFG,
         available_buttons=[Button.ATTACK],
         num_agents=2,
         resolution="4X3",
@@ -705,7 +256,11 @@ def test_base_env_modality_stacking_state_and_rendering(audio, frame_stack):
 
     def frame(value):
         result = {
-            key: np.full((3, 4, count), value + index, dtype=np.uint8)
+            key: (
+                np.full((1260, 2), -value, dtype=np.int16)
+                if key == "audio"
+                else np.full((3, 4, count), value + index, dtype=np.uint8)
+            )
             for index, (key, count) in enumerate(channels.items())
         }
         return result if audio else result["observation"]
@@ -723,7 +278,10 @@ def test_base_env_modality_stacking_state_and_rendering(audio, frame_stack):
         for key, count in channels.items():
             reset_value = modalities(reset_obs[agent])[key]
             step_value = modalities(step_obs[agent])[key]
-            assert step_value.shape == (3, 4, count * frame_stack)
+            assert step_value.shape == (
+                *((1260,) if key == "audio" else (3, 4)),
+                count * frame_stack,
+            )
             np.testing.assert_array_equal(
                 reset_value,
                 np.concatenate([modalities(first[agent])[key]] * frame_stack, axis=-1),
@@ -742,7 +300,10 @@ def test_base_env_modality_stacking_state_and_rendering(audio, frame_stack):
         )
     for key, count in channels.items():
         state_value = modalities(env.state())[key]
-        assert state_value.shape == (3, 4, count * frame_stack * 2)
+        assert state_value.shape == (
+            *((1260,) if key == "audio" else (3, 4)),
+            count * frame_stack * 2,
+        )
         np.testing.assert_array_equal(
             state_value,
             np.concatenate(
@@ -773,7 +334,7 @@ def test_worker_transports_separate_modalities_and_copies_snapshots(
         backend.VizdoomParallelEnv, "_spawn_agent_worker_process", lambda self: None
     )
     env = backend.VizdoomParallelEnv(
-        config_file="unused.cfg",
+        config_file=_CFG,
         available_buttons=[Button.ATTACK],
         num_agents=2,
         resolution="16X12",
@@ -783,6 +344,8 @@ def test_worker_transports_separate_modalities_and_copies_snapshots(
     games = []
 
     def configure_game(**kwargs):
+        assert kwargs["seed"] == 1 + kwargs["agent_idx"]
+        assert kwargs["netmode"] == 0
         game = Mock()
         rgb = np.full((3, 12, 16), 10 + kwargs["agent_idx"], dtype=np.uint8)
         pcm = np.full((512, 2), 16000, dtype=np.int16)
@@ -816,7 +379,7 @@ def test_worker_transports_separate_modalities_and_copies_snapshots(
         assert len(set(names)) == len(names)
         if audio:
             assert env._shm_frames["observation"].shape == (2, 12, 16, 3)
-            assert env._shm_frames["audio"].shape == (2, 12, 16, 2)
+            assert env._shm_frames["audio"].shape == (2, 1260, 2)
             assert not np.shares_memory(
                 env._shm_frames["observation"], env._shm_frames["audio"]
             )
@@ -857,14 +420,18 @@ def test_worker_transports_separate_modalities_and_copies_snapshots(
             obs = observations[agent]
             assert env.observation_space(agent).contains(obs)
             if notifications:
-                assert infos[agent]["_notifications"] == [f"Player{index}: RED"]
+                assert infos[agent]["notifications"] == [f"Player{index}: RED"]
             else:
-                assert "_notifications" not in infos[agent]
+                assert "notifications" not in infos[agent]
             rgb = obs["observation"] if audio else obs
             np.testing.assert_array_equal(rgb, 10 + index)
             if audio:
                 assert obs["audio"].any()
-                assert obs["audio"].shape == (12, 16, 4)
+                assert obs["audio"].shape == (1260, 4)
+                assert obs["audio"].dtype == np.int16
+                assert not obs["audio"][:-512].any()
+                np.testing.assert_array_equal(obs["audio"][-512::2], -16000)
+                np.testing.assert_array_equal(obs["audio"][-511::2], 16000)
         for game in games:
             game.get_state.return_value = None
             game.is_episode_finished.return_value = True
@@ -891,7 +458,22 @@ def test_worker_transports_separate_modalities_and_copies_snapshots(
         for game in games:
             game.is_episode_finished.return_value = False
             game.is_episode_timeout_reached.return_value = False
-        env._hidden_reset_after_recovery()
+        env.agents = env.possible_agents[:]
+        monkeypatch.setattr(env, "_restart_agent_worker_process", lambda: None)
+
+        def fail_step(**kwargs):
+            if parent_conn.send.call_args.args[0]["cmd"] == "step":
+                raise EOFError("worker exited")
+            return receive(**kwargs)
+
+        monkeypatch.setattr(env, "_recv_message", fail_step)
+        recovered, rewards, terminated, truncated, infos = env.step({})
+        assert env.agents == [] and all(truncated.values())
+        assert not any(terminated.values()) and not any(rewards.values())
+        assert all(env.observation_space(a).contains(o) for a, o in recovered.items())
+        for info in infos.values():
+            assert info["recovery"] is True
+            assert "reset_info" not in info["reset_info"]
         assert env.state_space.contains(env.state())
         values = env.state().values() if audio else [env.state()]
         assert all(not value.any() for value in values)
@@ -927,7 +509,7 @@ def test_audio_shared_memory_is_cleaned_up_on_init_failure(monkeypatch, failure)
     )
     with pytest.raises(RuntimeError, match=f"{failure} failed"):
         backend.VizdoomParallelEnv(
-            config_file="unused.cfg",
+            config_file=_CFG,
             resolution="4X3",
             available_buttons=[Button.ATTACK],
             audio_observations=True,
@@ -979,202 +561,14 @@ def test_reset_settling_is_mandatory_and_synchronized():
     assert barrier.waits == 35
 
 
-def test_vector_obs_caches_observation_space_identity():
-    class _ImageEnv:
-        possible_agents = ["agent_0", "agent_1"]
-        agents = ["agent_0", "agent_1"]
-
-        def observation_space(self, agent):
-            return base_env_common.spaces.Box(0, 255, shape=(4, 4, 3), dtype=np.uint8)
-
-        def action_space(self, agent):
-            return base_env_common.spaces.Discrete(2)
-
-    wrapped = VectorStateObservationWrapper(
-        _ImageEnv(), VectorObsSpec(keys=("HEALTH",), scale={"HEALTH": 100.0})
-    )
-    assert wrapped.observation_space("agent_0") is wrapped.observation_space("agent_0")
-    assert wrapped.observation_space("agent_1") is wrapped.observation_space("agent_1")
-
-
-def test_passive_wrappers_retire_agents_and_preserve_terminal_rewards():
-    step_infos = {
-        "agent_0": {
-            "FRAGCOUNT": 1.0,
-            "DEATHCOUNT": 0.0,
-            "DAMAGECOUNT": 100.0,
-            "DAMAGE_TAKEN": 0.0,
-            "SELECTED_WEAPON_AMMO": 9.0,
-            "HEALTH": 100.0,
-        },
-        "agent_1": {
-            "FRAGCOUNT": 0.0,
-            "DEATHCOUNT": 1.0,
-            "DAMAGECOUNT": 0.0,
-            "DAMAGE_TAKEN": 100.0,
-            "SELECTED_WEAPON_AMMO": 10.0,
-            "HEALTH": 0.0,
-        },
-    }
-    reset_infos = {
-        a: {
-            "FRAGCOUNT": 0.0,
-            "DEATHCOUNT": 0.0,
-            "DAMAGECOUNT": 0.0,
-            "DAMAGE_TAKEN": 0.0,
-            "SELECTED_WEAPON_AMMO": 10.0,
-            "HEALTH": 100.0,
-        }
-        for a in ("agent_0", "agent_1")
-    }
-
-    class _EndingEnv:
-        possible_agents = ["agent_0", "agent_1"]
-
-        def __init__(self):
-            self.agents = list(self.possible_agents)
-
-        def observation_space(self, agent):
-            return base_env_common.spaces.Box(0, 255, shape=(4, 4, 3), dtype=np.uint8)
-
-        def action_space(self, agent):
-            return base_env_common.spaces.Discrete(2)
-
-        def reset(self, seed=None, options=None):
-            self.agents = list(self.possible_agents)
-            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in self.agents}
-            return obs, {a: dict(info) for a, info in reset_infos.items()}
-
-        def step(self, actions):
-            if not self.agents:
-                return {}, {}, {}, {}, {}
-            acted = list(self.agents)
-            self.agents = []
-            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in acted}
-            return (
-                obs,
-                dict.fromkeys(acted, 0.0),
-                dict.fromkeys(acted, True),
-                dict.fromkeys(acted, False),
-                {a: dict(step_infos[a]) for a in acted},
-            )
-
-    base = _EndingEnv()
-    env = VectorStateObservationWrapper(
-        SharedRewardWrapper(DeathmatchRewardWrapper(base), agg="mean"),
-        VectorObsSpec(keys=("HEALTH",), scale={"HEALTH": 100.0}),
-    )
-
-    for _ in range(2):
-        obs, _ = env.reset()
-        assert env.agents == ["agent_0", "agent_1"]
-        assert set(obs) == {"agent_0", "agent_1"}
-        obs, rewards, term, trunc, infos = env.step({"agent_0": 0, "agent_1": 0})
-        assert env.agents == []
-        assert set(rewards) == {"agent_0", "agent_1"}
-        assert infos["agent_0"]["individual_reward"] > 0.0
-        assert infos["agent_1"]["individual_reward"] < 0.0
-        assert env.step({"agent_0": 0, "agent_1": 0}) == ({}, {}, {}, {}, {})
-
-
-def test_communication_wrapper_sanitizes_hidden_vars_in_info_and_reset_info():
-    class _ChatBaseEnv:
-        possible_agents = ["agent_0", "agent_1"]
-        agents = ["agent_0", "agent_1"]
-        available_buttons = (
-            Button.MOVE_FORWARD,
-            Button.MOVE_BACKWARD,
-            Button.MOVE_LEFT,
-            Button.MOVE_RIGHT,
-            Button.TURN_LEFT,
-            Button.TURN_RIGHT,
-            Button.USE,
-        )
-
-        def action_space(self, agent):
-            return base_env_common.spaces.Discrete(1 << len(self.available_buttons))
-
-        def observation_space(self, agent):
-            return base_env_common.spaces.Box(0, 255, shape=(4, 4, 3), dtype=np.uint8)
-
-        def send_game_command(self, command, agent_id=0):
-            pass
-
-        def reset(self, seed=None, options=None):
-            self.agents = self.possible_agents[:]
-            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in self.agents}
-            infos = {
-                a: {
-                    "step": 0,
-                    "USER43": 2.0,
-                    "USER44": 0.0,
-                    "USER48": 1.0,
-                    "_notifications": [""],
-                }
-                for a in self.agents
-            }
-            return obs, infos
-
-        def step(self, actions):
-            obs = {a: np.zeros((4, 4, 3), dtype=np.uint8) for a in self.agents}
-            infos = {
-                a: {
-                    "step": 4,
-                    "USER43": 2.0,
-                    "USER44": 0.0,
-                    "USER48": 1.0,
-                    "_notifications": [""],
-                    "reset_info": {"USER43": 99.0, "USER48": 88.0, "step": 0},
-                }
-                for a in self.agents
-            }
-            return (
-                obs,
-                dict.fromkeys(self.agents, 0.0),
-                dict.fromkeys(self.agents, False),
-                dict.fromkeys(self.agents, False),
-                infos,
-            )
-
-        def close(self):
-            pass
-
-    chat = CommunicationWrapper(_ChatBaseEnv())
-    wrapped = VectorStateObservationWrapper(
-        chat, VectorObsSpec(keys=("USER43", "USER48"))
-    )
-    obs, infos = wrapped.reset()
-    assert chat.state_space.contains(chat.state())
-    for agent in wrapped.possible_agents:
-        assert "USER43" not in infos[agent]
-        assert "USER48" not in infos[agent]
-        np.testing.assert_array_equal(
-            obs[agent]["vector"], np.zeros(4, dtype=np.float32)
-        )
-
-    obs, _, _, _, infos = wrapped.step(
-        {"agent_0": np.array([0, 0]), "agent_1": np.array([0, 0])}
-    )
-    for agent in wrapped.possible_agents:
-        assert "USER43" not in infos[agent]
-        assert "USER48" not in infos[agent]
-        assert "USER43" not in infos[agent]["reset_info"]
-        assert "USER48" not in infos[agent]["reset_info"]
-        np.testing.assert_array_equal(
-            obs[agent]["vector"], np.zeros(4, dtype=np.float32)
-        )
-
-
 def test_make_validates_modes_cleans_up_on_wrapper_error_and_supports_custom_wrappers(
     monkeypatch, tmp_path
 ):
-    with pytest.raises(ValueError, match="Either 'scenario' or 'config_file'"):
-        pettingzoo_wrapper.make()
-    with pytest.raises(ValueError, match="Unknown scenario"):
-        pettingzoo_wrapper.make(scenario="nonexistent_scenario")
+    with pytest.raises(FileNotFoundError):
+        pettingzoo_wrapper.make(tmp_path / "missing.cfg")
     with pytest.raises(ValueError, match="timeout must be > 35"):
         base_env_common.VizdoomParallelEnvBase(
-            config_file="unused.cfg",
+            config_file=_CFG,
             available_buttons=[Button.ATTACK],
             timeout=35,
         )
@@ -1184,7 +578,7 @@ def test_make_validates_modes_cleans_up_on_wrapper_error_and_supports_custom_wra
 
     closed = []
 
-    class _FakeParallelEnv:
+    class _FakeParallelEnv(ParallelEnv):
         possible_agents = ["agent_0", "agent_1"]
         agents = ["agent_0", "agent_1"]
 
@@ -1216,5 +610,84 @@ def test_make_validates_modes_cleans_up_on_wrapper_error_and_supports_custom_wra
         extra_game_variables=(GameVariable.POSITION_X,),
     )
     assert tag == ["wrapped"]
-    assert env.env.kwargs["player_colorsets"] == (2, 5)
-    assert env.env.kwargs["extra_game_variables"] == (GameVariable.POSITION_X,)
+    assert env.kwargs["player_colorsets"] == (2, 5)
+    assert env.kwargs["extra_game_variables"] == (GameVariable.POSITION_X,)
+
+
+def test_custom_config_probe_and_overrides(tmp_path):
+    cfg = tmp_path / "custom.cfg"
+    cfg.write_text(
+        "available_buttons = { ATTACK }\n"
+        "audio_buffer_enabled = true\naudio_buffer_size = 3\n"
+        "audio_sampling_rate = SR_11025\n"
+        "notifications_buffer_enabled = true\n",
+        encoding="utf-8",
+    )
+    base = base_env_common.VizdoomParallelEnvBase
+    env = base(config_file=cfg, skip_frames=7)
+    assert env.audio_sampling_rate == 11025
+    assert env.notifications_buffer_enabled and env.audio_observations
+    assert env.available_buttons == (Button.ATTACK,)
+    audio = env.observation_space("agent_0")["audio"]
+    assert audio.shape == (int(env.audio_sampling_rate / 35 * 3), 2)
+    assert audio.dtype == np.int16
+    assert audio.low.min() == -32768 and audio.high.max() == 32767
+    disabled = base(config_file=cfg, audio_observations=False)
+    assert isinstance(disabled.observation_space("agent_0"), base_env_common.spaces.Box)
+
+
+@pytest.mark.parametrize("length", [0, 1, 4, 7])
+def test_pcm_keeps_latest_stereo_samples(length):
+    from vizdoom.pettingzoo_wrapper.core.utils import read_observation
+
+    pcm = np.arange(length * 2, dtype=np.int16).reshape(length, 2) - 3
+    state = SimpleNamespace(screen_buffer=None, audio_buffer=pcm)
+    audio = read_observation(state, "4X3", audio_samples=4)["audio"]
+    expected = np.vstack([np.zeros((4, 2), dtype=np.int16), pcm])[-4:]
+    np.testing.assert_array_equal(audio, expected)
+    assert audio.dtype == np.int16
+
+
+def test_capture_audio_window_covers_skip(tmp_path, monkeypatch):
+    import runpy
+    import sys
+    import wave
+    from pathlib import Path
+
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "skills/vizdoom-scenario-design/scripts/capture_multiagent_scenario.py"
+    )
+    capture = runpy.run_path(str(script))
+    cfg = tmp_path / "one.cfg"
+    cfg.write_text(
+        "audio_buffer_enabled = true\naudio_buffer_size = 1\naudio_sampling_rate = SR_44100\n",
+        encoding="utf-8",
+    )
+    game = vzd.DoomGame()
+    try:
+        game.load_config(str(cfg))
+        assert game.get_audio_buffer_size() == 1
+        capture["ensure_audio_window"](game, 4)
+        samples = game.get_audio_buffer_size() * game.get_audio_sampling_rate() // 35
+        assert samples == 5040
+    finally:
+        game.close()
+    pcm = np.ones((samples, 2), np.int16)
+    player = dict(
+        idx=0,
+        pos=(0, 0),
+        angle=0,
+        notifications="",
+        objects=[],
+        audio=pcm,
+        audio_rate=44100,
+        frames=[{"audio": pcm}] * 3,
+    )
+    for module in ("PIL", "matplotlib"):
+        monkeypatch.setitem(sys.modules, module, None)
+    capture["write_exports"](
+        tmp_path, dict(scenario="one", wad="one.wad", players=[player], skip=4)
+    )
+    with wave.open(str(tmp_path / "player0_audio.wav")) as wav:
+        assert wav.getnframes() == 3 * 5040 and wav.getnchannels() == 2
