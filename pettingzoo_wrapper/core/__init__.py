@@ -9,7 +9,6 @@ from vizdoom.pettingzoo_wrapper.core.base_env import (
     encode_env_action,
 )
 from vizdoom.pettingzoo_wrapper.core.parallel_env import (
-    INTERNAL_INFO_KEYS,
     PRIVILEGED_INFO_KEY,
     VizdoomParallelEnv,
 )
@@ -23,7 +22,6 @@ from vizdoom.pettingzoo_wrapper.core.utils import (
 
 __all__ = [
     "DEFAULT_RESPAWN_DELAY",
-    "INTERNAL_INFO_KEYS",
     "PRIVILEGED_INFO_KEY",
     "RAW_DELTA_ACTION_LIMIT",
     "RESET_SETTLE_TICS",

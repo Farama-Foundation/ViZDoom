@@ -13,7 +13,6 @@ from dataclasses import dataclass
 import numpy as np
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.modalities.audio import stereo_spectrogram
 
 
 try:
@@ -31,6 +30,9 @@ class ConfigProbe:
 
     available_buttons: tuple[vzd.Button, ...]
     audio_buffer_enabled: bool
+    audio_sampling_rate: int
+    audio_buffer_size: int
+    notifications_buffer_enabled: bool
     episode_timeout: int
 
 
@@ -110,26 +112,34 @@ def read_frame(state, resolution) -> np.ndarray:
     return np.zeros((h, w, 3), dtype=np.uint8)
 
 
-def read_observation(state, resolution, *, audio: bool = False) -> Observation:
-    """Return an RGB frame, or ``{"observation": rgb, "audio": stereo_stft}``."""
+def read_observation(state, resolution, *, audio_samples: int = 0) -> Observation:
+    """Return RGB and optionally the latest stereo PCM window, padded on the left."""
     rgb = read_frame(state, resolution)
-    if not audio:
+    if not audio_samples:
         return rgb
-    planes = stereo_spectrogram(
-        None if state is None else state.audio_buffer, *rgb.shape[:2]
-    )
-    return {"observation": rgb, "audio": planes}
+    pcm = np.zeros((audio_samples, 2), dtype=np.int16)
+    buffer = None if state is None else state.audio_buffer
+    if buffer is not None and buffer.size:
+        recent = buffer[-audio_samples:]
+        pcm[-len(recent) :] = recent
+    return {"observation": rgb, "audio": pcm}
 
 
-def discover_config(config_path: str) -> ConfigProbe:
+def discover_config(
+    config_path: str, *, audio_sampling_rate: vzd.SamplingRate | None = None
+) -> ConfigProbe:
     """Inspect a ViZDoom ``.cfg`` file via ``DoomGame.load_config`` without initializing."""
     game = vzd.DoomGame()
     try:
         game.load_config(config_path)
-        game.set_window_visible(False)
+        if audio_sampling_rate is not None:
+            game.set_audio_sampling_rate(audio_sampling_rate)
         return ConfigProbe(
             available_buttons=tuple(game.get_available_buttons()),
             audio_buffer_enabled=bool(game.is_audio_buffer_enabled()),
+            audio_sampling_rate=game.get_audio_sampling_rate(),
+            audio_buffer_size=game.get_audio_buffer_size(),
+            notifications_buffer_enabled=game.is_notifications_buffer_enabled(),
             episode_timeout=int(game.get_episode_timeout()),
         )
     finally:

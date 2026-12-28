@@ -17,14 +17,9 @@ import vizdoom as vzd
 from vizdoom.pettingzoo_wrapper.core.utils import (
     Observation,
     concatenate_observations,
-    discover_buttons,
     discover_config,
     get_screen_resolution,
     parse_hw,
-)
-from vizdoom.pettingzoo_wrapper.modalities.audio import (
-    AUDIO_BUFFER_TICS,
-    uses_audio_observations,
 )
 
 
@@ -38,6 +33,16 @@ DEFAULT_RESPAWN_DELAY = 2
 RESET_SETTLE_TICS = 35
 
 _VALID_RENDER_MODES = (None, "human", "rgb_array")
+
+
+def apply_wrapper(env: ParallelEnv, wrapper, **kwargs) -> ParallelEnv:
+    """Keep the current environment available for cleanup until validation succeeds."""
+    candidate = wrapper(env, **kwargs)
+    if not isinstance(candidate, ParallelEnv):
+        raise TypeError(
+            f"Wrapper {wrapper!r} must return a ParallelEnv, got {type(candidate).__name__}"
+        )
+    return candidate
 
 
 def encode_env_action(
@@ -106,6 +111,8 @@ def configure_doom_game(
     available_buttons: Sequence[vzd.Button] | None = None,
     privileged_info: bool = False,
     audio_observations: bool | None = None,
+    audio_sampling_rate: vzd.SamplingRate | None = None,
+    audio_buffer_size: int | None = None,
     player_colorsets: Sequence[int] | None = None,
     respawn_delay: int = DEFAULT_RESPAWN_DELAY,
     extra_game_variables: Sequence[vzd.GameVariable] | None = None,
@@ -114,17 +121,12 @@ def configure_doom_game(
     game = vzd.DoomGame()
     game.load_config(config_path)
 
-    use_audio = (
-        uses_audio_observations(config_path)
-        if audio_observations is None
-        else bool(audio_observations)
-    )
-    if use_audio:
-        game.set_audio_buffer_enabled(True)
-        game.set_audio_sampling_rate(vzd.SamplingRate.SR_22050)
-        game.set_audio_buffer_size(AUDIO_BUFFER_TICS)
-    elif audio_observations is False:
-        game.set_audio_buffer_enabled(False)
+    if audio_observations is not None:
+        game.set_audio_buffer_enabled(audio_observations)
+    if audio_sampling_rate is not None:
+        game.set_audio_sampling_rate(audio_sampling_rate)
+    if audio_buffer_size is not None:
+        game.set_audio_buffer_size(audio_buffer_size)
 
     # Worker frame reader expects planar (C, H, W) buffers.
     game.set_screen_format(vzd.ScreenFormat.CRCGCB)
@@ -185,7 +187,7 @@ class VizdoomParallelEnvBase(ParallelEnv):
     def __init__(
         self,
         *,
-        config_file: str,
+        config_file: str | Path,
         num_agents: int = 2,
         resolution: str = "160X120",
         timeout: int | None = None,
@@ -204,6 +206,8 @@ class VizdoomParallelEnvBase(ParallelEnv):
         privileged_info: bool = False,
         continuous_actions: bool = False,
         audio_observations: bool | None = None,
+        audio_sampling_rate: vzd.SamplingRate | None = None,
+        audio_buffer_size: int | None = None,
         player_colorsets: Sequence[int] | None = None,
         respawn_delay: int = DEFAULT_RESPAWN_DELAY,
         extra_game_variables: Sequence[vzd.GameVariable] | None = None,
@@ -233,7 +237,9 @@ class VizdoomParallelEnvBase(ParallelEnv):
                 f"player_colorsets length ({len(player_colorsets)}) must match num_agents ({num_agents})"
             )
 
-        self.config_file = config_file
+        if not Path(config_file).is_file():
+            raise FileNotFoundError(f"Config file not found: {config_file}")
+        self.config_file = str(config_file)
         self._num_agents = int(num_agents)
         self.host_address = host_address
         self.port = int(port)
@@ -265,30 +271,31 @@ class VizdoomParallelEnvBase(ParallelEnv):
         ]
         self.agents: list[str] = self.possible_agents[:]
 
-        if (
-            available_buttons is None
-            and audio_observations is None
-            and Path(config_file).is_file()
-        ):
-            probe = discover_config(config_file)
-            resolved_buttons = probe.available_buttons
-            resolved_audio = probe.audio_buffer_enabled
-        else:
-            resolved_buttons = (
-                discover_buttons(config_file)
-                if available_buttons is None
-                else tuple(available_buttons)
-            )
-            resolved_audio = (
-                uses_audio_observations(config_file)
-                if audio_observations is None
-                else bool(audio_observations)
-            )
+        probe = discover_config(
+            self.config_file, audio_sampling_rate=audio_sampling_rate
+        )
+        resolved_buttons = (
+            probe.available_buttons
+            if available_buttons is None
+            else tuple(available_buttons)
+        )
+        self.audio_sampling_rate = probe.audio_sampling_rate
+        self._sampling_rate_override = audio_sampling_rate
+        self.audio_buffer_size = (
+            probe.audio_buffer_size if audio_buffer_size is None else audio_buffer_size
+        )
+        if not isinstance(self.audio_buffer_size, int) or self.audio_buffer_size < 1:
+            raise ValueError("audio_buffer_size must be a positive integer")
+        self.audio_observations = (
+            probe.audio_buffer_enabled
+            if audio_observations is None
+            else audio_observations
+        )
+        self.notifications_buffer_enabled = probe.notifications_buffer_enabled
 
         if len(set(resolved_buttons)) != len(resolved_buttons):
             raise ValueError("available_buttons must not contain duplicate buttons")
         self.available_buttons = resolved_buttons
-        self._audio_observations = resolved_audio
 
         self._delta_indices = [
             i
@@ -315,12 +322,17 @@ class VizdoomParallelEnvBase(ParallelEnv):
         self._observation_space: spaces.Space = spaces.Box(
             0, 255, shape=self._obs_shape, dtype=np.uint8
         )
-        if self._audio_observations:
-            self._raw_audio_shape = (h, w, 2)
-            self._audio_obs_shape = (h, w, 2 * self.frame_stack)
+        if self.audio_observations:
+            samples = int(
+                self.audio_sampling_rate / vzd.DEFAULT_TICRATE * self.audio_buffer_size
+            )
+            self._raw_audio_shape = (samples, 2)
+            self._audio_obs_shape = (samples, 2 * self.frame_stack)
             self._observation_space = spaces.Dict(
                 observation=self._observation_space,
-                audio=spaces.Box(0, 255, shape=self._audio_obs_shape, dtype=np.uint8),
+                audio=spaces.Box(
+                    -32768, 32767, shape=self._audio_obs_shape, dtype=np.int16
+                ),
             )
 
         self._last_frames: dict[str, Observation] = {}
@@ -346,16 +358,16 @@ class VizdoomParallelEnvBase(ParallelEnv):
     @property
     def state_space(self) -> spaces.Space:
         capacity = len(self.possible_agents)
-        if self._audio_observations:
+        if self.audio_observations:
             assert isinstance(self._observation_space, spaces.Dict)
             fields = {}
             for key, space in self._observation_space.spaces.items():
                 assert space.shape is not None
                 fields[key] = spaces.Box(
-                    0,
-                    255,
-                    shape=(*space.shape[:2], space.shape[2] * capacity),
-                    dtype=np.uint8,
+                    int(space.low.min()),
+                    int(space.high.max()),
+                    shape=(*space.shape[:-1], space.shape[-1] * capacity),
+                    dtype=space.dtype,
                 )
             return spaces.Dict(fields)
         return spaces.Box(
@@ -368,10 +380,10 @@ class VizdoomParallelEnvBase(ParallelEnv):
     def state_observation(self, agent: str) -> Observation:
         obs = self._last_frames.get(agent)
         if obs is None:
-            if self._audio_observations:
+            if self.audio_observations:
                 assert isinstance(self._observation_space, spaces.Dict)
                 return {
-                    key: np.zeros(space.shape, dtype=np.uint8)
+                    key: np.zeros(space.shape, dtype=space.dtype)
                     for key, space in self._observation_space.spaces.items()
                 }
             return np.zeros(self._obs_shape, dtype=np.uint8)

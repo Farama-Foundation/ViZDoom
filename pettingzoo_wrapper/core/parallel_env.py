@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from multiprocessing import shared_memory
 from multiprocessing.connection import Connection
+from pathlib import Path
 
 import numpy as np
 
@@ -78,9 +79,6 @@ def _max_parallel_init(num_agents: int) -> int:
     return max(1, cpus // max(1, int(num_agents)))
 
 
-# Info keys consumed by wrappers and stripped by InternalInfoFilter.
-INTERNAL_INFO_KEYS = ("_hidden_reset", "reset_info", "_notifications")
-
 # Info key holding engine ground truth when privileged_info=True.
 PRIVILEGED_INFO_KEY = "privileged"
 
@@ -123,6 +121,8 @@ def _agent_worker_thread(  # noqa: C901
     available_buttons: tuple[vzd.Button, ...],
     privileged_info: bool = False,
     audio_observations: bool = False,
+    audio_sampling_rate: vzd.SamplingRate | None = None,
+    audio_buffer_size: int | None = None,
     player_colorsets: tuple[int, ...] | None = None,
     respawn_delay: int = DEFAULT_RESPAWN_DELAY,
     extra_game_variables: tuple[vzd.GameVariable, ...] = (),
@@ -130,11 +130,11 @@ def _agent_worker_thread(  # noqa: C901
     game = None
     available_game_vars = []
     frames_advanced = 0
-    audio = bool(audio_observations)
+    audio_samples = frame_out["audio"].shape[0] if isinstance(frame_out, dict) else 0
     notifications = False
 
     def _write_frame(state) -> None:
-        observation = read_observation(state, resolution, audio=audio)
+        observation = read_observation(state, resolution, audio_samples=audio_samples)
         if isinstance(frame_out, dict):
             for key, buffer in frame_out.items():
                 buffer[...] = observation[key]
@@ -176,7 +176,9 @@ def _agent_worker_thread(  # noqa: C901
                         agent_idx=agent_id,
                         available_buttons=available_buttons,
                         privileged_info=privileged_info,
-                        audio_observations=audio,
+                        audio_observations=audio_observations,
+                        audio_sampling_rate=audio_sampling_rate,
+                        audio_buffer_size=audio_buffer_size,
                         player_colorsets=player_colorsets,
                         respawn_delay=respawn_delay,
                         extra_game_variables=extra_game_variables,
@@ -212,7 +214,7 @@ def _agent_worker_thread(  # noqa: C901
                     }
                     info.update(get_live_game_vars(game, available_game_vars))
                     if notifications:
-                        info["_notifications"] = [
+                        info["notifications"] = [
                             state.notifications_buffer if state is not None else ""
                         ]
                     if privileged_info:
@@ -286,7 +288,7 @@ def _agent_worker_thread(  # noqa: C901
                 }
                 info.update(get_live_game_vars(game, available_game_vars))
                 if notifications:
-                    info["_notifications"] = snapshots
+                    info["notifications"] = snapshots
                 if privileged_info:
                     info[PRIVILEGED_INFO_KEY] = get_privileged_state(game)
                 _write_frame(state)
@@ -328,6 +330,8 @@ class _AgentWorkerCoordinator:
         frames: Observation,
         privileged_info: bool = False,
         audio_observations: bool = False,
+        audio_sampling_rate: vzd.SamplingRate | None = None,
+        audio_buffer_size: int | None = None,
         player_colorsets: tuple[int, ...] | None = None,
         respawn_delay: int = DEFAULT_RESPAWN_DELAY,
         extra_game_variables: tuple[vzd.GameVariable, ...] = (),
@@ -348,6 +352,8 @@ class _AgentWorkerCoordinator:
         self.available_buttons = available_buttons
         self.privileged_info = bool(privileged_info)
         self.audio_observations = bool(audio_observations)
+        self.audio_sampling_rate = audio_sampling_rate
+        self.audio_buffer_size = audio_buffer_size
         self.player_colorsets = player_colorsets
         self.respawn_delay = int(respawn_delay)
         self.extra_game_variables = tuple(extra_game_variables)
@@ -409,6 +415,8 @@ class _AgentWorkerCoordinator:
                     available_buttons=self.available_buttons,
                     privileged_info=self.privileged_info,
                     audio_observations=self.audio_observations,
+                    audio_sampling_rate=self.audio_sampling_rate,
+                    audio_buffer_size=self.audio_buffer_size,
                     player_colorsets=self.player_colorsets,
                     respawn_delay=self.respawn_delay,
                     extra_game_variables=self.extra_game_variables,
@@ -610,14 +618,14 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
     and ``self.agents`` becomes ``[]`` until the next ``reset()``.
     """
 
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, config_file: str | Path, **kwargs) -> None:
         barrier_timeout = kwargs.pop("barrier_timeout", _STEP_TIMEOUT)
         self._barrier_timeout = (
             _STEP_TIMEOUT if barrier_timeout is None else float(barrier_timeout)
         )
         self._daemon = bool(kwargs.get("daemon", True))
         self._slot_index = int(kwargs.pop("slot_index", 0))
-        super().__init__(**kwargs)
+        super().__init__(config_file=config_file, **kwargs)
         self._shm_obs_shape = (self._num_agents, *self._raw_obs_shape)
         self._shms: dict[str, shared_memory.SharedMemory] = {}
         self._parent_conn: Connection | None = None
@@ -630,18 +638,19 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
         self._recovery_count = 0
         try:
             shapes = {"observation": self._shm_obs_shape}
-            if self._audio_observations:
+            if self.audio_observations:
                 shapes["audio"] = (self._num_agents, *self._raw_audio_shape)
             frames = {}
             for key, shape in shapes.items():
+                dtype = np.dtype(np.int16 if key == "audio" else np.uint8)
                 with _FORK_LOCK:
                     shm = shared_memory.SharedMemory(
-                        create=True, size=int(np.prod(shape))
+                        create=True, size=int(np.prod(shape)) * dtype.itemsize
                     )
                 self._shms[key] = shm
-                frames[key] = np.ndarray(shape, dtype=np.uint8, buffer=shm.buf)
+                frames[key] = np.ndarray(shape, dtype=dtype, buffer=shm.buf)
             self._shm_frames = (
-                frames if self._audio_observations else frames["observation"]
+                frames if self.audio_observations else frames["observation"]
             )
             self._spawn_agent_worker_process()
         except Exception:
@@ -671,7 +680,9 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
                     verbose=self.verbose,
                     available_buttons=self.available_buttons,
                     privileged_info=self.privileged_info,
-                    audio_observations=self._audio_observations,
+                    audio_observations=self.audio_observations,
+                    audio_sampling_rate=self._sampling_rate_override,
+                    audio_buffer_size=self.audio_buffer_size,
                     player_colorsets=self.player_colorsets,
                     respawn_delay=self.respawn_delay,
                     extra_game_variables=self.extra_game_variables,
@@ -768,12 +779,16 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
         obs = self._stack_observations(self._read_shm_observations(), reset=True)
         infos = message["infos"]
         self.agents = self.possible_agents[:]
-        self._pending_reset_infos = infos
+        self._pending_reset_infos = {
+            agent: info.copy() for agent, info in infos.items()
+        }
         self._pending_hidden_reset = True
         return obs, infos
 
     def _attach_pending_reset_infos(self, infos: dict[str, dict]) -> None:
         if self._pending_reset_infos is None or not self._pending_hidden_reset:
+            for info in infos.values():
+                info.setdefault("recovery", False)
             return
 
         pending_reset_infos = self._pending_reset_infos
@@ -783,7 +798,6 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
         for agent_name, info in infos.items():
             if not isinstance(info, dict):
                 continue
-            info["_hidden_reset"] = True
             info["recovery"] = True
             reset_info = pending_reset_infos.get(agent_name)
             if reset_info is not None and "reset_info" not in info:
@@ -825,12 +839,14 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
             self._ext_seed = int(seed)
             self._restart_agent_worker_process()
 
-        def _do_reset():
+        def _do_reset(*, recovered=False):
             assert self._parent_conn is not None
             self._parent_conn.send({"cmd": "reset"})
             message = self._recv_message(timeout=_RESET_TIMEOUT)
             obs = self._stack_observations(self._read_shm_observations(), reset=True)
             infos = message["infos"]
+            for info in infos.values():
+                info["recovery"] = recovered
             self.agents = self.possible_agents[:]
             self._pending_reset_infos = None
             self._pending_hidden_reset = False
@@ -846,7 +862,7 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
                 ) from first_error
             try:
                 self._recover_after_error("reset", first_error)
-                return _do_reset()
+                return _do_reset(recovered=True)
             except Exception as retry_exc:
                 raise self._format_backend_failure("reset", retry_exc) from first_error
 
