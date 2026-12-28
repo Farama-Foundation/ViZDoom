@@ -2,6 +2,39 @@
 
 Self-contained scripts to reproduce the multi-agent PettingZoo experiments, evaluations, and figures in the paper. Paper settings (200 deterministic episodes, final checkpoint, all 5 audio ablations) are the CLI defaults.
 
+## Environment recipes
+
+From the repository root, use `from paper_repro.marl.envs import make, list_scenarios`.
+For example, `make(scenario="simple_tag_audio", num_agents=4, frame_stack=4)`
+loads the packaged config. Pass `config_file` alongside `scenario` to reuse a
+recipe with a different map. Recipes, reward shaping, communication and vector
+features live in `paper_repro/marl/envs/` and are separate from the installed
+ViZDoom package.
+
+The paper factory requests 22,050 Hz and eight tics (5,040 stereo samples)
+for audio. `AudioSpectrogramWrapper` converts each frame independently to
+uint8 log-frequency dBFS planes. Observations have `3*K` RGB and `2*K` audio
+channels for stack depth K. Global state concatenates agents in roster order.
+The scenario wrapper runs next, followed by user wrappers, optional shared
+rewards and vector features. The final info filter removes raw notifications
+and reset snapshots after the wrappers consume them.
+
+## Legacy checkpoints
+
+The scoped loader in `marl/bot_eval_policy.py` handles trusted BenchMARL
+config pickles with either `vizdoom.pettingzoo_wrapper` or `pettingzoo_wrapper`
+as the old package. Package-level `make` and scenario-bound partials restore
+the paper factory. `VizdoomParallelEnv` resolves to the core class.
+Scenario, reward, vector, communication and audio globals resolve under
+`paper_repro.marl.envs`, including the older `reward_wrappers`, `info_wrappers`,
+`vector_obs`, `communication` and `audio_observations` names.
+The evaluation modules `duel_validity_eval`, `hide_and_seek_validity` and
+`eval_utils` now resolve directly under `paper_repro`.
+
+The retired `base_pettingzoo_env_pipes` and `base_pettingzoo_env_shm` backends
+and their serialized worker layouts are unsupported. The loader remaps Python
+symbols and does not migrate live environment instances or deleted helpers.
+
 ## Setup
 
 Install build prerequisites, build ViZDoom in editable mode (with OpenAL + libsndfile enabled for `simple_tag_audio`), and install training/evaluation dependencies:

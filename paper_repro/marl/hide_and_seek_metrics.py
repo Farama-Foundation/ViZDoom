@@ -8,6 +8,7 @@ HIDER_WIN = 2  # shooter died (it is unarmed-opponent play, so always self-infli
 HIDER_ESCAPE = 3  # timeout or rocket budget spent
 DRAW = 4
 HIDER_SUICIDE = 5  # hider died without shooter damage (walked into the pit)
+INVALID_OUTCOME = 6  # Worker recovery interrupted the round.
 TERMINAL_OUTCOMES = (SHOOTER_WIN, HIDER_WIN, HIDER_ESCAPE, DRAW, HIDER_SUICIDE)
 
 

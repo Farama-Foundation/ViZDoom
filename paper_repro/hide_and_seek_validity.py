@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 
 from .eval_utils import fmt_num, mean_or_none, wilson_interval
+from .marl.hide_and_seek_metrics import INVALID_OUTCOME
 
 
 SHOOTER, HIDER = "agent_0", "agent_1"
@@ -31,6 +32,7 @@ TURRET_SIGMAS_DEG = (0, 4, 8)
 TURRET_ABLATION_SIGMA_DEG = 4
 TURRET_ENABLE_SCRIPT = 10
 TURRET_DISABLE_SCRIPT = 11
+MAX_RESET_RECOVERY_RETRIES = 2
 OUTCOME_NAMES = {
     0: "ongoing",
     1: "shooter_win",
@@ -38,6 +40,7 @@ OUTCOME_NAMES = {
     3: "hider_escape",
     4: "draw",
     5: "hider_suicide",
+    INVALID_OUTCOME: "invalid",
 }
 # hider reaction window after a launch (rocket flight to the strip is ~0.9-1.4 s)
 REACTION_WINDOW_SECONDS = (0.3, 1.3)
@@ -107,6 +110,8 @@ class HSEpisodeStats:
     # from the shooter's point of view
     @property
     def frag_diff(self) -> float:
+        if not self.valid:
+            return 0.0
         return 1.0 if self.shooter_won else -1.0
 
     @property
@@ -243,7 +248,26 @@ def run_round(
 ) -> HSEpisodeStats:
     n_buttons = len(button_names)
     started = time.monotonic()
-    obs, infos = env.reset()
+    base = _base_env(env)
+    sigma = turret_sigma_millideg(stats.shooter)
+    command = (
+        f"puke {TURRET_ENABLE_SCRIPT} {sigma}"
+        if sigma is not None
+        else f"puke {TURRET_DISABLE_SCRIPT}"
+    )
+    # The ACS setting survives map changes but is lost on worker replacement.
+    for _ in range(MAX_RESET_RECOVERY_RETRIES + 1):
+        before = base.debug_status()["recovery_count"]
+        base.send_game_command(command)
+        obs, infos = env.reset()
+        if base.debug_status()["recovery_count"] == before:
+            break
+    else:
+        stats.valid = False
+        stats.outcome = "invalid"
+        stats.error = "Worker repeatedly recovered during round setup"
+        stats.duration_seconds = time.monotonic() - started
+        return stats
     shooter.reset(stats.seed)
     hider.reset(stats.seed + 1)
 
@@ -310,6 +334,17 @@ def run_round(
         counts[HIDER] += _bits(a1, n_buttons)
         obs, rewards, terms, truncs, infos = env.step({SHOOTER: a0, HIDER: a1})
         step += 1
+        if any(
+            info.get("recovery")
+            or info.get("hide_and_seek_outcome_code") == INVALID_OUTCOME
+            for info in infos.values()
+        ):
+            stats.steps = step
+            stats.valid = False
+            stats.duration_seconds = time.monotonic() - started
+            stats.outcome = "invalid"
+            stats.error = "Worker recovery interrupted the round"
+            return stats
         if corruption == "shuffled":
             for agent in blind_agents:
                 if len(seen[agent]) < 4096:
@@ -536,7 +571,7 @@ def build_jobs(
 
 def run_job(job: HSJob) -> tuple[HSJob, list[HSEpisodeStats], str | None]:
     """Executed in a duel_validity_eval worker process."""
-    from vizdoom.pettingzoo_wrapper import make
+    from paper_repro.marl.envs import make
 
     from .duel_validity_eval import (
         EVAL_BASE_PORT,
@@ -564,7 +599,6 @@ def run_job(job: HSJob) -> tuple[HSJob, list[HSEpisodeStats], str | None]:
 
         shooter = controller(job.shooter, 0)
         hider = controller(job.hider, 1)
-        sigma = turret_sigma_millideg(job.shooter)
 
         tmp_dir = Path(tempfile.mkdtemp(prefix="hs_validity_eval_"))
         cfg = write_eval_config(
@@ -586,12 +620,6 @@ def run_job(job: HSJob) -> tuple[HSJob, list[HSEpisodeStats], str | None]:
         )
         results: list[HSEpisodeStats] = []
         try:
-            base = _base_env(env)
-            # The turret request lives in an ACS global, so it survives the per-round map change.
-            if sigma is not None:
-                base.send_game_command(f"puke {TURRET_ENABLE_SCRIPT} {sigma}")
-            else:
-                base.send_game_command(f"puke {TURRET_DISABLE_SCRIPT}")
             for episode in range(job.episodes):
                 stats = HSEpisodeStats(
                     checkpoint_step=checkpoint_step(Path(job.checkpoint)),

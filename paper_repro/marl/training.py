@@ -25,16 +25,16 @@ from torchrl.envs.transforms.utils import _set_missing_tolerance
 from torchrl.record.loggers.wandb import WandbLogger
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper import COMMUNICATION_SCENARIOS, NO_CHAT_SCENARIOS, make
+from paper_repro.marl.envs import COMMUNICATION_SCENARIOS, NO_CHAT_SCENARIOS, make
+from paper_repro.marl.envs.wrappers.rewards import CommunicationRewardWrapper
 from vizdoom.pettingzoo_wrapper.core.utils import discover_buttons
-from vizdoom.pettingzoo_wrapper.wrappers.rewards import CommunicationRewardWrapper
 
 from .audio_visual_models import AudioVisualCnnConfig
 from .bot_eval_types import TRAINING_RESPAWN_DELAY, BotEvalConfig
 from .communication_diagnostics import render_communication_frame
 from .communication_eval_wrapper import CommunicationEvalWrapper
 from .factorized_policy import FactorizedIppoConfig, FactorizedMappoConfig
-from .hide_and_seek_metrics import hide_and_seek_success_metrics
+from .hide_and_seek_metrics import INVALID_OUTCOME, hide_and_seek_success_metrics
 from .rollout_worker import RolloutWorker
 from .streaming_evaluation import streaming_evaluation
 from .text_visual_models import TextVisualCnnConfig
@@ -396,43 +396,57 @@ class WandbLoggingWrapper(Logger):
                         ].mean()
 
             if self.task_name == "multi_duel_hide_and_seek":
-                outcomes = []
-                durations_seconds = []
-                rocket_shots = []
-                for rollout in rollouts:
-                    info = rollout.get(("next", group, "info"), None)
-                    outcome = (
-                        None
-                        if info is None
-                        else info.get("hide_and_seek_outcome_code", None)
-                    )
-                    if outcome is None:
-                        continue
-                    terminal_codes = outcome[:, 0].reshape(outcome.shape[0], -1)[:, 0]
-                    terminal_codes = terminal_codes[terminal_codes != 0]
-                    if terminal_codes.numel() == 0:
-                        continue
-                    outcomes.append(int(terminal_codes[-1].item()))
-                    durations_seconds.append(
-                        float(rollout.shape[0] * self._skip_frames / self._ticrate)
-                    )
-                    shots = info.get("hide_and_seek_rocket_shots", None)
-                    if shots is not None:
-                        rocket_shots.append(shots[-1, 0].reshape(-1)[0].float())
-                metrics.update(
-                    {
-                        f"eval/hide_and_seek/{key}": value
-                        for key, value in hide_and_seek_success_metrics(
-                            outcomes, durations_seconds
-                        ).items()
-                    }
-                )
-                if len(rocket_shots) == len(outcomes):
-                    self._log_min_mean_max(
-                        metrics,
-                        "eval/hide_and_seek/diagnostics/shooter_rocket_shots",
-                        torch.stack(rocket_shots),
-                    )
+                metrics.update(self._hide_and_seek_metrics(group, rollouts))
+
+        return metrics
+
+    def _hide_and_seek_metrics(self, group, rollouts):
+        metrics = {}
+        outcomes = []
+        durations_seconds = []
+        invalid = 0
+        rocket_shots = []
+        for rollout in rollouts:
+            info = rollout.get(("next", group, "info"), None)
+            outcome = (
+                None if info is None else info.get("hide_and_seek_outcome_code", None)
+            )
+            if outcome is None:
+                continue
+            terminal_codes = outcome[:, 0].reshape(outcome.shape[0], -1)[:, 0]
+            terminal_codes = terminal_codes[terminal_codes != 0]
+            if terminal_codes.numel() == 0:
+                continue
+            code = int(terminal_codes[-1].item())
+            if code == INVALID_OUTCOME:
+                invalid += 1
+                continue
+            outcomes.append(code)
+            durations_seconds.append(
+                float(rollout.shape[0] * self._skip_frames / self._ticrate)
+            )
+            shots = info.get("hide_and_seek_rocket_shots", None)
+            if shots is not None:
+                rocket_shots.append(shots[-1, 0].reshape(-1)[0].float())
+        total = invalid + len(outcomes)
+        if total:
+            metrics["eval/hide_and_seek/invalid_fraction"] = invalid / total
+        if not outcomes:
+            return metrics
+        metrics.update(
+            {
+                f"eval/hide_and_seek/{key}": value
+                for key, value in hide_and_seek_success_metrics(
+                    outcomes, durations_seconds
+                ).items()
+            }
+        )
+        if len(rocket_shots) == len(outcomes):
+            self._log_min_mean_max(
+                metrics,
+                "eval/hide_and_seek/diagnostics/shooter_rocket_shots",
+                torch.stack(rocket_shots),
+            )
 
         return metrics
 

@@ -51,6 +51,10 @@ _LEGACY_SCENARIO_ALIASES = {
     "simple_communication_mobile": "simple_no_communication",
 }
 _RENAMED_CORE_MODULES = {
+    "audio": "modalities.audio",
+    "vector": "modalities.vector",
+    "rewards": "wrappers.rewards",
+    "common": "wrappers.common",
     "audio_observations": "modalities.audio",
     "base_env_common": "core.base_env",
     "base_pettingzoo_env": "core.parallel_env",
@@ -207,15 +211,23 @@ def _remap_legacy_class(module: str, name: str) -> tuple[str, str]:
         return TRAINING_SCRIPT_MODULE, name
     if module == "examples.python.pettingzoo_learning" and name in _TRAINER_CLASSES:
         return TRAINING_SCRIPT_MODULE, name
-    for prefix in ("vizdoom.pettingzoo_wrapper.", "pettingzoo_wrapper."):
+    for package in ("vizdoom.pettingzoo_wrapper", "pettingzoo_wrapper"):
+        if module == package:
+            if name == "make":
+                return "paper_repro.marl.envs", name
+            if name == "VizdoomParallelEnv":
+                return "vizdoom.pettingzoo_wrapper.core.parallel_env", name
+        prefix = package + "."
         if module.startswith(prefix):
             sub = module[len(prefix) :]
+            if sub in {"duel_validity_eval", "hide_and_seek_validity", "eval_utils"}:
+                return f"paper_repro.{sub}", name
             if sub in _MOVED_MARL_MODULES:
                 return f"paper_repro.marl.{sub}", name
-            if sub in _RENAMED_CORE_MODULES:
-                return f"vizdoom.pettingzoo_wrapper.{_RENAMED_CORE_MODULES[sub]}", name
-            if prefix == "pettingzoo_wrapper.":
-                return f"vizdoom.pettingzoo_wrapper.{sub}", name
+            sub = _RENAMED_CORE_MODULES.get(sub, sub)
+            if sub.split(".", 1)[0] in {"modalities", "wrappers", "scenarios"}:
+                return f"paper_repro.marl.envs.{sub}", name
+            return f"vizdoom.pettingzoo_wrapper.{sub}", name
     return module, name
 
 

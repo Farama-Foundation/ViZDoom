@@ -16,6 +16,7 @@ import pickle
 import queue as queue_module
 import re
 import struct
+import sys
 import time
 from pathlib import Path
 
@@ -23,7 +24,13 @@ import numpy as np
 
 import vizdoom as vzd
 from vizdoom.pettingzoo_wrapper.core.base_env import configure_doom_game
-from vizdoom.pettingzoo_wrapper.scenarios import SCENARIOS
+
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from paper_repro.marl.envs.modalities.audio import AUDIO_BUFFER_TICS  # noqa: E402
+from paper_repro.marl.envs.scenarios import SCENARIOS  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +46,8 @@ def player(idx, args, queue):
     game = configure_doom_game(
         config_path=str(ROOT / "scenarios" / f"{args.scenario}.cfg"),
         resolution=args.resolution,
+        audio_sampling_rate=vzd.SamplingRate.SR_22050,
+        audio_buffer_size=AUDIO_BUFFER_TICS,
         ticrate=vzd.DEFAULT_TICRATE,
         async_mode=False,
         timeout=None,

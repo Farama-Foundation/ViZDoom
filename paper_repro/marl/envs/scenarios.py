@@ -11,12 +11,9 @@ from typing import Any
 from pettingzoo import ParallelEnv
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.modalities.communication import CommunicationWrapper
-from vizdoom.pettingzoo_wrapper.modalities.vector import (
-    SCENARIO_VECTOR_OBS,
-    VectorObsSpec,
-)
-from vizdoom.pettingzoo_wrapper.wrappers.rewards import (
+from paper_repro.marl.envs.modalities.communication import CommunicationWrapper
+from paper_repro.marl.envs.modalities.vector import SCENARIO_VECTOR_OBS, VectorObsSpec
+from paper_repro.marl.envs.wrappers.rewards import (
     CommunicationRewardWrapper,
     DeathmatchRewardWrapper,
     HealthGatheringRewardWrapper,

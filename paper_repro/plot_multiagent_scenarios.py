@@ -18,6 +18,10 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon
 
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
 COLORS = ["#2a77d6", "#ec6a3a", "#1aa97a", "#e377a8"]
 PIT_COLOR = "#b9dca4"  # nukage-green floor of the death pit
 OBJECTS = {  # engine class -> (marker, colour, legend label)
@@ -62,7 +66,7 @@ PAIRS = {
 
 
 def spectrogram(audio):
-    from vizdoom.pettingzoo_wrapper.modalities.audio import stereo_spectrogram
+    from paper_repro.marl.envs.modalities.audio import stereo_spectrogram
 
     return stereo_spectrogram(audio, 120, 160)
 

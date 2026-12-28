@@ -7,12 +7,14 @@ from typing import Any
 from pettingzoo import ParallelEnv
 from pettingzoo.utils.wrappers import BaseParallelWrapper
 
-from vizdoom.pettingzoo_wrapper.core.parallel_env import INTERNAL_INFO_KEYS
+
+INTERNAL_INFO_KEYS = ("_hidden_reset", "reset_info", "notifications")
 
 
 def _strip_internal_infos(infos: dict[str, Any]) -> dict[str, Any]:
     for info in infos.values():
         if isinstance(info, dict):
+            info.setdefault("recovery", False)
             for key in INTERNAL_INFO_KEYS:
                 info.pop(key, None)
     return infos

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from vizdoom.pettingzoo_wrapper.modalities.communication import CommunicationWrapper
+from paper_repro.marl.envs.modalities.communication import CommunicationWrapper
 
 
 DELIVERY_MODES = ("natural", "silence", "swap", "random")

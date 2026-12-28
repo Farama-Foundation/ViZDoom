@@ -41,12 +41,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from paper_repro.marl.envs import make  # noqa: E402
 from paper_repro.marl.oracle_base import summarize_decisions  # noqa: E402
 from paper_repro.marl.oracle_health_gathering import (  # noqa: E402
     HealthGatheringOracle,
     HealthGatheringOracleConfig,
 )
-from vizdoom.pettingzoo_wrapper import make  # noqa: E402
 
 
 DEFAULT_SCENARIO = "health_gathering_multi_agent"

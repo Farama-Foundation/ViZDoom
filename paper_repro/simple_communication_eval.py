@@ -42,7 +42,7 @@ from pathlib import Path
 import torch
 from torchrl.envs.utils import ExplorationType, set_exploration_type
 
-from vizdoom.pettingzoo_wrapper.modalities.communication import (
+from paper_repro.marl.envs.modalities.communication import (
     FEATURE_ROLE_INFORMER,
     FEATURE_ROLE_OPERATOR,
     MOTOR_BUTTONS,

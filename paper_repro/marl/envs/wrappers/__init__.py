@@ -1,10 +1,10 @@
 """Composable generic and built-in scenario PettingZoo ParallelEnv wrappers."""
 
-from vizdoom.pettingzoo_wrapper.wrappers.common import (
+from paper_repro.marl.envs.wrappers.common import (
     InternalInfoFilter,
     SharedRewardWrapper,
 )
-from vizdoom.pettingzoo_wrapper.wrappers.rewards import (
+from paper_repro.marl.envs.wrappers.rewards import (
     CommunicationRewardWrapper,
     DeathmatchRewardWrapper,
     HealthGatheringRewardWrapper,

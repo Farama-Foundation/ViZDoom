@@ -232,10 +232,12 @@ class CommunicationWrapper(BaseParallelWrapper):
         for agent, image in observations.items():
             info = infos[agent]
             reset_info = info.get("reset_info")
-            if info.get("_hidden_reset") or isinstance(reset_info, dict):
+            if info.get("recovery") or isinstance(reset_info, dict):
+                self._start_tics[agent] = int(info["step"])
+                self._next_send[agent] = self._start_tics[agent]
                 self._histories[agent] = NotificationHistory()
                 self._clue_first_seen[agent] = -1.0
-            for snapshot in info.pop("_notifications", []):
+            for snapshot in info.pop("notifications", []):
                 new_lines = self._histories[agent].update(snapshot)
                 if self._clue_first_seen[agent] < 0 and any(
                     re.fullmatch(r"(RED|GREEN|BLUE)", line) for line in new_lines

@@ -229,7 +229,7 @@ def verify_heldout_start(expected, actual):
 
 def make_env(bundle, seed, base_port, config_file=None):
     import vizdoom as vzd
-    from vizdoom.pettingzoo_wrapper import make
+    from paper_repro.marl.envs import make
 
     cfg = bundle["config"]
     config_path = Path(config_file or Path(vzd.scenarios_path) / "simple_tag_audio.cfg")

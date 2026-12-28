@@ -18,6 +18,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+from gymnasium import spaces
+from pettingzoo.utils.wrappers import BaseParallelWrapper
 
 import vizdoom as vzd
 
@@ -96,3 +98,74 @@ def stereo_spectrogram(
     magnitude = magnitude[:, left] * (1 - weight) + magnitude[:, right] * weight
     db = 20 * np.log10(np.maximum(magnitude, 10 ** (_DB_FLOOR / 20)))
     return np.rint(np.clip((db - _DB_FLOOR) / -_DB_FLOOR, 0, 1) * 255).astype(np.uint8)
+
+
+class AudioSpectrogramWrapper(BaseParallelWrapper):
+    """Transform each stereo pair independently, preserving agent and frame order."""
+
+    def __init__(self, env):
+        super().__init__(env)
+        if not env.audio_observations or env.audio_sampling_rate != AUDIO_SAMPLE_RATE:
+            raise ValueError("Spectrograms require 22050 Hz stereo audio")
+        self._space = self._convert_space(env.observation_space(env.possible_agents[0]))
+        self.state_space = self._convert_space(env.state_space)
+        self._audio = {
+            agent: np.zeros(self._space["audio"].shape, dtype=np.uint8)
+            for agent in env.possible_agents
+        }
+
+    @staticmethod
+    def _convert_space(space):
+        h, w = space["observation"].shape[:2]
+        channels = space["audio"].shape[-1]
+        return spaces.Dict(
+            {
+                **space.spaces,
+                "audio": spaces.Box(0, 255, shape=(h, w, channels), dtype=np.uint8),
+            }
+        )
+
+    def observation_space(self, agent):
+        return self._space
+
+    def _update(self, observations, *, reset):
+        result = {}
+        for agent, obs in observations.items():
+            h, w = obs["observation"].shape[:2]
+            newest = stereo_spectrogram(obs["audio"][:, -2:], h, w)
+            history = self._audio[agent]
+            if reset:
+                history.reshape(h, w, -1, 2)[:] = newest[:, :, None, :]
+            else:
+                history[..., :-2] = history[..., 2:]
+                history[..., -2:] = newest
+            result[agent] = {**obs, "audio": history.copy()}
+        return result
+
+    def state(self):
+        return {
+            "observation": np.concatenate(
+                [
+                    self.env.state_observation(a)["observation"]
+                    for a in self.possible_agents
+                ],
+                axis=-1,
+            ),
+            "audio": np.concatenate(
+                [self._audio[a] for a in self.possible_agents], axis=-1
+            ),
+        }
+
+    def state_observation(self, agent):
+        return {**self.env.state_observation(agent), "audio": self._audio[agent].copy()}
+
+    def reset(self, seed=None, options=None):
+        obs, infos = self.env.reset(seed=seed, options=options)
+        return self._update(obs, reset=True), infos
+
+    def step(self, actions):
+        obs, rewards, terminated, truncated, infos = self.env.step(actions)
+        recovered = any(
+            info.get("recovery") or "reset_info" in info for info in infos.values()
+        )
+        return self._update(obs, reset=recovered), rewards, terminated, truncated, infos

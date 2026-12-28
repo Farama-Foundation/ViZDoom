@@ -8,7 +8,8 @@ import numpy as np
 from pettingzoo import ParallelEnv
 from pettingzoo.utils.wrappers import BaseParallelWrapper
 
-from vizdoom.pettingzoo_wrapper.wrappers.common import SharedRewardWrapper
+from paper_repro.marl.envs.wrappers.common import SharedRewardWrapper
+from paper_repro.marl.hide_and_seek_metrics import INVALID_OUTCOME
 
 
 __all__ = [
@@ -147,9 +148,7 @@ class CommunicationRewardWrapper(BaseParallelWrapper):
             return {}, {}, {}, {}, {}
         counters = self._team_counters(infos)
         recovered = any(
-            info.get("_hidden_reset")
-            or info.get("recovery")
-            or _reset_info(info) is not None
+            info.get("recovery") or _reset_info(info) is not None
             for info in infos.values()
         )
         dead = any(
@@ -265,9 +264,7 @@ class SimpleTagRewardWrapper(BaseParallelWrapper):
             self._round_done = True
             return {}, {}, {}, {}, {}
         self._annotate(infos)
-        recovered = any(
-            info.get("_hidden_reset") or info.get("recovery") for info in infos.values()
-        )
+        recovered = any(info.get("recovery") for info in infos.values())
         caught = any(float(info["USER50"]) > 0 for info in infos.values())
         timed_out = bool(truncations) and all(truncations.values())
         unexpected_end = any(terminations.values()) or any(
@@ -368,7 +365,7 @@ class DeathmatchRewardWrapper(BaseParallelWrapper):
             return obs, rewards, terminations, truncations, infos
 
         for agent, info in infos.items():
-            if _reset_info(info) is not None or info.get("_hidden_reset"):
+            if _reset_info(info) is not None or info.get("recovery"):
                 self.prev_vars[agent] = {}
 
             shaping_reward = 0.0
@@ -429,6 +426,7 @@ class HideAndSeekRewardWrapper(BaseParallelWrapper):
         "hider_escape": 3.0,
         "draw": 4.0,
         "hider_suicide": 5.0,
+        "invalid": float(INVALID_OUTCOME),
     }
     max_spawn_retries = 3
 
@@ -581,6 +579,15 @@ class HideAndSeekRewardWrapper(BaseParallelWrapper):
             return {}, {}, {}, {}, {}
         self._validate_and_annotate(infos)
 
+        if any(
+            info.get("recovery") or _reset_info(info) is not None
+            for info in infos.values()
+        ):
+            self._round_done = True
+            for info in infos.values():
+                info["hide_and_seek_outcome_code"] = self.outcome_codes["invalid"]
+            return obs, dict.fromkeys(infos, 0.0), terminations, truncations, infos
+
         self._update_rocket_shots(infos)
         for info in infos.values():
             info["hide_and_seek_rocket_shots"] = self._rocket_shots
@@ -588,9 +595,6 @@ class HideAndSeekRewardWrapper(BaseParallelWrapper):
         acted_agents = list(infos)
         died = {}
         for agent in acted_agents:
-            reset_info = _reset_info(infos[agent])
-            if reset_info is not None and "DEATHCOUNT" in reset_info:
-                self._previous_deaths[agent] = float(reset_info["DEATHCOUNT"])
             current = float(infos[agent]["DEATHCOUNT"])
             died[agent] = bool(infos[agent].get("just_died", False)) or (
                 current > self._previous_deaths[agent]

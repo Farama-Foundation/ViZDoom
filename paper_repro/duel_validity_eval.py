@@ -540,7 +540,7 @@ def run_job(job: Job) -> tuple[Job, list[EpisodeStats], str | None]:
         if job.opponent == "bots":
             return job, _run_bot_job(job, bundle), None
 
-        from vizdoom.pettingzoo_wrapper import make
+        from paper_repro.marl.envs import make
 
         rng = random.Random(job.seed)
         opponent_adapter = None

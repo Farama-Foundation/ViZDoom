@@ -38,8 +38,8 @@ import torch
 from benchmarl.experiment import ExperimentConfig
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper import COMMUNICATION_SCENARIOS, NO_CHAT_SCENARIOS
-from vizdoom.pettingzoo_wrapper.modalities.communication import (
+from paper_repro.marl.envs import COMMUNICATION_SCENARIOS, NO_CHAT_SCENARIOS
+from paper_repro.marl.envs.modalities.communication import (
     DEFAULT_ALPHABET_SIZE,
     make_chat_tokens,
 )

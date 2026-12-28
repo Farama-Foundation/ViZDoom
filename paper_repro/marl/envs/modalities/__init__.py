@@ -1,12 +1,13 @@
 """Non-RGB observation and communication modalities for ViZDoom PettingZoo envs."""
 
-from vizdoom.pettingzoo_wrapper.modalities.audio import (
+from paper_repro.marl.envs.modalities.audio import (
     AUDIO_BUFFER_TICS,
     AUDIO_SAMPLE_RATE,
+    AudioSpectrogramWrapper,
     stereo_spectrogram,
     uses_audio_observations,
 )
-from vizdoom.pettingzoo_wrapper.modalities.communication import (
+from paper_repro.marl.envs.modalities.communication import (
     DEFAULT_ALPHABET_SIZE,
     FEATURE_LENGTH,
     FEATURE_NAMES,
@@ -21,7 +22,7 @@ from vizdoom.pettingzoo_wrapper.modalities.communication import (
     make_chat_tokens,
     validate_chat_tokens,
 )
-from vizdoom.pettingzoo_wrapper.modalities.vector import (
+from paper_repro.marl.envs.modalities.vector import (
     SCENARIO_VECTOR_OBS,
     VectorObsSpec,
     VectorStateObservationWrapper,
@@ -30,6 +31,7 @@ from vizdoom.pettingzoo_wrapper.modalities.vector import (
 
 __all__ = [
     "AUDIO_BUFFER_TICS",
+    "AudioSpectrogramWrapper",
     "AUDIO_SAMPLE_RATE",
     "DEFAULT_ALPHABET_SIZE",
     "FEATURE_LENGTH",
