@@ -2,15 +2,36 @@
 
 #####################################################################
 # Example for running a ViZDoom multi-agent scenario as a PettingZoo
-# ParallelEnv. Supports any built-in scenario (--scenario) or custom
-# config file (--config).
+# ParallelEnv. Pass a multiplayer config file with --config.
 #####################################################################
 
 from argparse import ArgumentParser
+from pathlib import Path
 
 import gymnasium
+from pettingzoo.utils.wrappers import BaseParallelWrapper
 
+import vizdoom as vzd
 from vizdoom import pettingzoo_wrapper
+
+
+class FragReward(BaseParallelWrapper):
+    """Reward changes in FRAGCOUNT for deathmatch configs exposing that variable."""
+
+    def reset(self, seed=None, options=None):
+        obs, infos = self.env.reset(seed=seed, options=options)
+        self.frags = {agent: info["FRAGCOUNT"] for agent, info in infos.items()}
+        return obs, infos
+
+    def step(self, actions):
+        obs, rewards, terminated, truncated, infos = self.env.step(actions)
+        for agent, info in infos.items():
+            current = info["FRAGCOUNT"]
+            rewards[agent] = (
+                0.0 if info.get("recovery") else current - self.frags[agent]
+            )
+            self.frags[agent] = current
+        return obs, rewards, terminated, truncated, infos
 
 
 def _print_space(space, indent=0):
@@ -28,20 +49,15 @@ def build_parser():
         description="Run random rollouts on a ViZDoom PettingZoo ParallelEnv."
     )
     parser.add_argument(
-        "--scenario",
-        type=str,
-        default=None,
-        choices=pettingzoo_wrapper.list_scenarios(),
-        help="Built-in multi-agent scenario (default: multi_duel when --config is omitted; "
-        "note: simple_tag / simple_tag_audio require --num-agents 4)",
-    )
-    parser.add_argument(
         "--config",
-        type=str,
-        default=None,
-        help="Path to a custom ViZDoom .cfg file (overrides --scenario default)",
+        type=Path,
+        default=Path(vzd.scenarios_path) / "multi_duel.cfg",
+        help="Multiplayer .cfg path (default: packaged multi_duel.cfg)",
     )
     parser.add_argument("--num-agents", type=int, default=2)
+    parser.add_argument(
+        "--frag-shaping", action="store_true", help="Use FRAGCOUNT changes as rewards"
+    )
     parser.add_argument("--episodes", type=int, default=3)
     parser.add_argument("--resolution", type=str, default="640X480")
     parser.add_argument("--skip-frames", type=int, default=4)
@@ -52,12 +68,6 @@ def build_parser():
         default="human",
         choices=("human", "rgb_array", "none"),
     )
-    parser.add_argument(
-        "--reward-mode",
-        type=str,
-        default="individual",
-        choices=("individual", "shared"),
-    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--port", type=int, default=5029)
     return parser
@@ -65,22 +75,16 @@ def build_parser():
 
 def main():
     args = build_parser().parse_args()
-    scenario = (
-        args.scenario
-        if args.scenario is not None
-        else (None if args.config is not None else "multi_duel")
-    )
     render_mode = None if args.render_mode == "none" else args.render_mode
 
     env = pettingzoo_wrapper.make(
-        scenario=scenario,
         config_file=args.config,
+        wrappers=[FragReward] if args.frag_shaping else [],
         num_agents=args.num_agents,
         resolution=args.resolution,
         skip_frames=args.skip_frames,
         timeout=args.timeout,
         render_mode=render_mode,
-        reward_mode=args.reward_mode,
         seed=args.seed,
         port=args.port,
     )

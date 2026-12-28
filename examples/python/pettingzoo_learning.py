@@ -11,12 +11,13 @@
 # observations and Discrete action spaces (e.g. multi_duel,
 # health_gathering_multi_agent, remedy_rush_multi_agent,
 # pitfall_multi_agent, simple_tag with --num-agents 4, or custom
-# .cfg files). For multi-modal Dict observations (audio/vector/chat)
+# .cfg files). For multi-modal Dict observations (e.g. audio)
 # or continuous/MultiDiscrete actions, swap the CNN encoder or action
-# head below (see paper_repro/ for full BenchMARL multi-modal runs).
+# head below.
 #####################################################################
 
 from argparse import ArgumentParser
+from pathlib import Path
 
 import gymnasium
 import numpy as np
@@ -24,7 +25,14 @@ import torch
 from torch import nn
 from torch.distributions import Categorical
 
+import vizdoom as vzd
 from vizdoom import pettingzoo_wrapper
+
+
+if __package__:
+    from .pettingzoo_instance import FragReward
+else:
+    from pettingzoo_instance import FragReward
 
 
 class SharedActorCritic(nn.Module):
@@ -82,7 +90,7 @@ def validate_spaces(env) -> tuple[tuple[int, int, int], int]:
     if not isinstance(obs_space, gymnasium.spaces.Box) or len(obs_space.shape) != 3:
         raise ValueError(
             f"This minimal example expects a 3D HWC Box observation space, got {obs_space!r}. "
-            "Extend SharedActorCritic for Dict (audio/vector/chat) observations."
+            "Extend SharedActorCritic for Dict (e.g. audio) observations."
         )
     if not isinstance(act_space, gymnasium.spaces.Discrete):
         raise ValueError(
@@ -105,24 +113,21 @@ def build_parser() -> ArgumentParser:
         description="Train a shared-policy PyTorch PPO agent on a ViZDoom PettingZoo env."
     )
     parser.add_argument(
-        "--scenario",
-        type=str,
+        "--config",
+        type=Path,
         default=None,
-        choices=pettingzoo_wrapper.list_scenarios(),
-        help="Built-in scenario (default: multi_duel when --config is omitted)",
+        help="Multiplayer .cfg path (default: packaged multi_duel.cfg)",
     )
-    parser.add_argument("--config", type=str, default=None, help="Custom .cfg path")
+    parser.add_argument(
+        "--frag-shaping",
+        action="store_true",
+        help="Use FRAGCOUNT deltas for an explicit config (automatic for the default duel)",
+    )
     parser.add_argument("--num-agents", type=int, default=2)
     parser.add_argument("--resolution", type=str, default="160X120")
     parser.add_argument("--skip-frames", type=int, default=4)
     parser.add_argument("--frame-stack", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=None)
-    parser.add_argument(
-        "--reward-mode",
-        type=str,
-        default="individual",
-        choices=("individual", "shared"),
-    )
     parser.add_argument("--total-steps", type=int, default=4096)
     parser.add_argument("--rollout-steps", type=int, default=64)
     parser.add_argument("--update-epochs", type=int, default=4)
@@ -144,21 +149,14 @@ def main() -> None:
     np.random.seed(args.seed)
     device = torch.device(args.device)
 
-    scenario = (
-        args.scenario
-        if args.scenario is not None
-        else (None if args.config is not None else "multi_duel")
-    )
-
     env = pettingzoo_wrapper.make(
-        scenario=scenario,
-        config_file=args.config,
+        config_file=args.config or Path(vzd.scenarios_path) / "multi_duel.cfg",
+        wrappers=[FragReward] if args.config is None or args.frag_shaping else [],
         num_agents=args.num_agents,
         resolution=args.resolution,
         skip_frames=args.skip_frames,
         frame_stack=args.frame_stack,
         timeout=args.timeout,
-        reward_mode=args.reward_mode,
         seed=args.seed,
         port=args.port,
     )
