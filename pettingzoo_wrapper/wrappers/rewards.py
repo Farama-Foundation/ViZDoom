@@ -1,33 +1,59 @@
-from typing import Any, Optional
+"""Built-in scenario reward wrappers for shipped ViZDoom multi-agent scenarios."""
+
+from __future__ import annotations
+
+from typing import Any
 
 import numpy as np
 from pettingzoo import ParallelEnv
 from pettingzoo.utils.wrappers import BaseParallelWrapper
 
+from vizdoom.pettingzoo_wrapper.wrappers.common import SharedRewardWrapper
+
+
+__all__ = [
+    "CommunicationRewardWrapper",
+    "DeathmatchRewardWrapper",
+    "HealthGatheringRewardWrapper",
+    "HideAndSeekRewardWrapper",
+    "PitfallRewardWrapper",
+    "RemedyRushRewardWrapper",
+    "SharedRewardWrapper",
+    "SimpleTagRewardWrapper",
+]
+
+
+def _reset_info(info: dict[str, Any]) -> dict[str, Any] | None:
+    reset_info = info.get("reset_info")
+    if isinstance(reset_info, dict):
+        return reset_info
+    return None
+
 
 class CommunicationRewardWrapper(BaseParallelWrapper):
-    """Shared team rewards
-    USER40 starts at 1 and ends at n + 1 for n completed stages.
-    USER41 signals solved and USER42 counts wrong presses.
-    communication_outcome_code is:
-    + 0 while running (and at reset)
-    + 1 for success
-    + 2 for timeout
-    + 3 for recovery/counter rollback/death/unexpected end
-    + 4 for a wrong choice
+    """Shared team rewards for ``simple_communication`` and ``simple_no_communication``.
+
+    ``USER40`` starts at 1 and ends at ``n + 1`` for ``n`` completed stages.
+    ``USER41`` signals solved and ``USER42`` counts wrong presses.
+    ``communication_outcome_code`` is:
+      - 0 while running (and at reset)
+      - 1 for success
+      - 2 for timeout
+      - 3 for recovery / counter rollback / death / unexpected end
+      - 4 for a wrong choice
     """
 
     def __init__(
         self,
-        env,
+        env: ParallelEnv,
         *,
-        stage_reward=1.0,
-        success_reward=1.0,
-        wrong_press_penalty=10.0,
-        timeout_penalty=20.0,
-        step_cost=0.01,
-        clue_reward=0.0,
-    ):
+        stage_reward: float = 1.0,
+        success_reward: float = 1.0,
+        wrong_press_penalty: float = 10.0,
+        timeout_penalty: float = 20.0,
+        step_cost: float = 0.01,
+        clue_reward: float = 0.0,
+    ) -> None:
         super().__init__(env)
         if len(env.possible_agents) != 2 or len(set(env.possible_agents)) != 2:
             raise ValueError("Communication requires exactly two agents")
@@ -47,10 +73,18 @@ class CommunicationRewardWrapper(BaseParallelWrapper):
                 raise ValueError(f"{name} must be finite and nonnegative")
             setattr(self, name, value)
         self._counter_keys = ("USER40", "USER41", "USER42")
-        self._high_water = {}
-        self.agents = env.agents[:]
+        self._high_water: dict[str, float] = {}
+        self._round_done = False
 
-    def _team_counters(self, infos):
+    @property
+    def agents(self):
+        return [] if self._round_done else self.env.agents
+
+    @agents.setter
+    def agents(self, value) -> None:
+        self._round_done = not value
+
+    def _team_counters(self, infos: dict[str, Any]) -> dict[str, float]:
         counters = dict.fromkeys(self._counter_keys, 0.0)
         for agent in self.possible_agents:
             info = infos.get(agent)
@@ -70,7 +104,7 @@ class CommunicationRewardWrapper(BaseParallelWrapper):
                 counters[key] = max(counters[key], value)
         return counters
 
-    def _annotate(self, infos, outcome=0):
+    def _annotate(self, infos: dict[str, Any], outcome: int = 0) -> None:
         for agent in self.possible_agents:
             infos[agent].update(
                 communication_success=float(self._high_water["USER41"] > 0),
@@ -88,8 +122,8 @@ class CommunicationRewardWrapper(BaseParallelWrapper):
 
     def reset(self, seed=None, options=None):
         self._high_water = {}
+        self._round_done = False
         obs, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
         self._high_water = self._team_counters(infos)
         self._first_choice_made = (
             self._high_water["USER40"] > 1 or self._high_water["USER42"] > 0
@@ -102,15 +136,20 @@ class CommunicationRewardWrapper(BaseParallelWrapper):
         self._annotate(infos)
         return obs, infos
 
-    def step(self, actions):
+    def step(self, actions: dict[str, Any]):
         if not self.agents:
             return {}, {}, {}, {}, {}
         if not self._high_water:
             raise RuntimeError("Communication requires reset before step")
         obs, _, terminations, truncations, infos = self.env.step(actions)
+        if not infos:
+            self._round_done = True
+            return {}, {}, {}, {}, {}
         counters = self._team_counters(infos)
         recovered = any(
-            info.get("_hidden_reset") or _reset_info(info) is not None
+            info.get("_hidden_reset")
+            or info.get("recovery")
+            or _reset_info(info) is not None
             for info in infos.values()
         )
         dead = any(
@@ -122,8 +161,8 @@ class CommunicationRewardWrapper(BaseParallelWrapper):
         success = counters["USER41"] > 0
         wrong = counters["USER42"] > self._high_water["USER42"]
         timed_out = any(truncations.values())
-        unexpected_end = any(terminations.values()) or set(self.env.agents) != set(
-            self.possible_agents
+        unexpected_end = any(terminations.values()) or (
+            not timed_out and set(self.env.agents) != set(self.possible_agents)
         )
         outcome = 0
         if recovered or dead or dropped:
@@ -171,20 +210,30 @@ class CommunicationRewardWrapper(BaseParallelWrapper):
         terminations = dict.fromkeys(self.possible_agents, outcome in (1, 4))
         truncations = dict.fromkeys(self.possible_agents, outcome in (2, 3))
         if outcome:
-            self.agents = []
+            self._round_done = True
         return obs, rewards, terminations, truncations, infos
 
 
 class SimpleTagRewardWrapper(BaseParallelWrapper):
-    def __init__(self, env):
+    """Zero-sum team rewards for 4-player ``simple_tag`` and ``simple_tag_audio``."""
+
+    def __init__(self, env: ParallelEnv) -> None:
         super().__init__(env)
         if env.possible_agents != [f"agent_{i}" for i in range(4)]:
             raise ValueError(
                 "Simple Tag requires exactly four agents (three hunters, one prey)"
             )
-        self.agents = env.agents[:]
+        self._round_done = False
 
-    def _annotate(self, infos, outcome=0):
+    @property
+    def agents(self):
+        return [] if self._round_done else self.env.agents
+
+    @agents.setter
+    def agents(self, value) -> None:
+        self._round_done = not value
+
+    def _annotate(self, infos: dict[str, Any], outcome: int = 0) -> None:
         for index, agent in enumerate(self.possible_agents):
             info = infos[agent]
             if not all(key in info for key in ("USER50", "USER51", "USER52")):
@@ -194,11 +243,11 @@ class SimpleTagRewardWrapper(BaseParallelWrapper):
             info["tag_round_seconds"] = float(info["USER52"]) / 35.0
 
     def reset(self, seed=None, options=None):
+        self._round_done = False
         for attempt in range(4):
             obs, infos = self.env.reset(
                 seed=seed if attempt == 0 else None, options=options
             )
-            self.agents = self.env.agents[:]
             self._annotate(infos)
             if not any(
                 info.get("player_dead") or info["USER50"] for info in infos.values()
@@ -208,12 +257,17 @@ class SimpleTagRewardWrapper(BaseParallelWrapper):
             "Simple Tag could not obtain a live, uncaught four-player reset"
         )
 
-    def step(self, actions):
+    def step(self, actions: dict[str, Any]):
         if not self.agents:
             return {}, {}, {}, {}, {}
         obs, _, terminations, truncations, infos = self.env.step(actions)
+        if not infos:
+            self._round_done = True
+            return {}, {}, {}, {}, {}
         self._annotate(infos)
-        recovered = any(info.get("_hidden_reset") for info in infos.values())
+        recovered = any(
+            info.get("_hidden_reset") or info.get("recovery") for info in infos.values()
+        )
         caught = any(float(info["USER50"]) > 0 for info in infos.values())
         timed_out = bool(truncations) and all(truncations.values())
         unexpected_end = any(terminations.values()) or any(
@@ -237,21 +291,14 @@ class SimpleTagRewardWrapper(BaseParallelWrapper):
         if outcome:
             terminations = dict.fromkeys(self.possible_agents, outcome == 1)
             truncations = dict.fromkeys(self.possible_agents, outcome != 1)
-            self.agents = []
+            self._round_done = True
         return obs, rewards, terminations, truncations, infos
-
-
-def _reset_info(info):
-    reset_info = info.get("reset_info")
-    if isinstance(reset_info, dict):
-        return reset_info
-    return None
 
 
 _DEATHMATCH_DELTA_REWARDS = {
     "FRAGCOUNT": 1.0,
     "DEATHCOUNT": -1.0,
-    "DAMAGECOUNT": 0.0025,  # 0.0025/HP, but we use rocket which deals 100HP per hit
+    "DAMAGECOUNT": 0.0025,
     "DAMAGE_TAKEN": -0.0025,
 }
 _DEATHMATCH_SIGNED_COUNTERS = frozenset({"FRAGCOUNT"})
@@ -259,85 +306,17 @@ _DEATHMATCH_AMMO_COST = 0.005
 _DEATHMATCH_AMMO_VARIABLE = "SELECTED_WEAPON_AMMO"
 
 
-class SharedRewardWrapper(ParallelEnv):
-    """
-    Pools per-agent rewards into a single team reward (sum or mean across
-    every currently active agent) and broadcasts it back to all of them.
-    """
+class DeathmatchRewardWrapper(BaseParallelWrapper):
+    """Delta-based frag/death/damage/ammo reward shaping for deathmatch scenarios."""
 
-    def __init__(self, env: ParallelEnv, *, agg: str = "mean"):
-        if agg not in ("sum", "mean"):
-            raise ValueError(f"agg must be 'sum' or 'mean', got {agg!r}")
-        self.env = env
-        self.agg = agg
-        self.metadata = getattr(env, "metadata", {})
-        self.possible_agents = env.possible_agents
-        self.agents = env.agents
-
-    def action_space(self, agent: str):
-        return self.env.action_space(agent)
-
-    def observation_space(self, agent: str):
-        return self.env.observation_space(agent)
-
-    @property
-    def state_space(self):
-        return self.env.state_space
-
-    def state(self):
-        return self.env.state()
-
-    def state_observation(self, agent: str):
-        return self.env.state_observation(agent)
-
-    @property
-    def num_agents(self) -> int:
-        return getattr(self.env, "num_agents", len(self.possible_agents))
-
-    def reset(
-        self, seed: Optional[int] = None, options: Optional[dict[str, Any]] = None
-    ):
-        obs, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
-        for a in self.agents:
-            infos[a]["individual_reward"] = 0.0
-        return obs, infos
-
-    def step(self, actions: dict[str, Any]):
-        obs, rewards, terminations, truncations, infos = self.env.step(actions)
-        self.agents = self.env.agents[:]
-
-        values = list(rewards.values())
-        pooled = 0.0
-        if values:
-            pooled = sum(values) / len(values) if self.agg == "mean" else sum(values)
-
-        shared_rewards = {}
-        for a, r in rewards.items():
-            infos[a]["individual_reward"] = float(r)
-            shared_rewards[a] = pooled
-
-        return obs, shared_rewards, terminations, truncations, infos
-
-    def render(self):
-        return self.env.render()
-
-    def close(self):
-        return self.env.close()
-
-
-class DeathmatchRewardWrapper(ParallelEnv):
     def __init__(
         self,
         env: ParallelEnv,
         *,
-        delta_rewards: Optional[dict[str, float]] = None,
+        delta_rewards: dict[str, float] | None = None,
         ammo_cost: float = _DEATHMATCH_AMMO_COST,
-    ):
-        self.env = env
-        self.metadata = getattr(env, "metadata", {})
-        self.possible_agents = env.possible_agents
-        self.agents = env.agents
+    ) -> None:
+        super().__init__(env)
         self.delta_rewards = dict(
             _DEATHMATCH_DELTA_REWARDS if delta_rewards is None else delta_rewards
         )
@@ -346,54 +325,29 @@ class DeathmatchRewardWrapper(ParallelEnv):
         self._counters_checked = False
 
     @property
-    def _tracked_variables(self) -> tuple:
+    def _tracked_variables(self) -> tuple[str, ...]:
         names = list(self.delta_rewards)
         if self.ammo_cost:
             names.append(_DEATHMATCH_AMMO_VARIABLE)
         return tuple(names)
 
-    def action_space(self, agent: str):
-        return self.env.action_space(agent)
-
-    def observation_space(self, agent: str):
-        return self.env.observation_space(agent)
-
-    @property
-    def state_space(self):
-        return self.env.state_space
-
-    def state(self):
-        return self.env.state()
-
-    def state_observation(self, agent: str):
-        return self.env.state_observation(agent)
-
-    @property
-    def num_agents(self) -> int:
-        return getattr(self.env, "num_agents", len(self.possible_agents))
-
-    def reset(
-        self, seed: Optional[int] = None, options: Optional[dict[str, Any]] = None
-    ):
+    def reset(self, seed=None, options=None):
         obs, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
         self.check_ctr(infos)
-        # Frst step
         self.prev_vars = {
             agent: {
                 name: infos[agent][name]
                 for name in self._tracked_variables
                 if isinstance(infos.get(agent), dict) and name in infos[agent]
             }
-            for agent in self.agents
+            for agent in infos
         }
         return obs, infos
 
     def check_ctr(self, infos: dict[str, Any]) -> None:
         if self._counters_checked:
             return
-        for agent in self.agents:
-            info = infos.get(agent)
+        for agent, info in infos.items():
             if not isinstance(info, dict):
                 return
             present = [n for n in self.delta_rewards if n in info]
@@ -410,14 +364,15 @@ class DeathmatchRewardWrapper(ParallelEnv):
 
     def step(self, actions: dict[str, Any]):
         obs, rewards, terminations, truncations, infos = self.env.step(actions)
+        if not infos:
+            return obs, rewards, terminations, truncations, infos
 
-        for agent in self.agents:
-            info = infos[agent]
-            if _reset_info(info) is not None:
+        for agent, info in infos.items():
+            if _reset_info(info) is not None or info.get("_hidden_reset"):
                 self.prev_vars[agent] = {}
 
             shaping_reward = 0.0
-            previous = self.prev_vars[agent]
+            previous = self.prev_vars.get(agent, {})
             for name, weight in self.delta_rewards.items():
                 if name not in previous or name not in info:
                     continue
@@ -439,37 +394,32 @@ class DeathmatchRewardWrapper(ParallelEnv):
                     shaping_reward -= spent * self.ammo_cost
 
             rewards[agent] = float(rewards.get(agent, 0.0)) + shaping_reward
-            # Carry last known value forward for anything absent this step
             self.prev_vars[agent] = {
                 name: (
                     info[name]
                     if name in info
                     and (name != _DEATHMATCH_AMMO_VARIABLE or ammo_known)
-                    else self.prev_vars[agent].get(name, info.get(name))
+                    else previous.get(name, info.get(name))
                 )
                 for name in self._tracked_variables
-                if name in info or name in self.prev_vars[agent]
+                if name in info or name in previous
             }
 
         return obs, rewards, terminations, truncations, infos
 
-    def render(self):
-        return self.env.render()
 
-    def close(self):
-        return self.env.close()
-
-
-_HIDE_AND_SEEK_DAMAGE_SHAPING = 0.0025  # per hp, as in the symmetric duel
-_HIDE_AND_SEEK_YAW_SHAPING = 0  # scale of the shooter's yaw-error (was 0.05)
-_HS_ROUND_OVER = "USER53"  # budget spent + grace elapsed -> hider_escape
+_HIDE_AND_SEEK_DAMAGE_SHAPING = 0.0025
+_HIDE_AND_SEEK_YAW_SHAPING = 0
+_HS_ROUND_OVER = "USER53"
 _HS_SHOOTER_ALIVE = "USER54"
 _HS_HIDER_ALIVE = "USER55"
 _HS_ROCKETS_FIRED = "USER56"
 _HS_SHOOTER_YAW_ERROR_MDEG = "USER59"
 
 
-class HideAndSeekRewardWrapper(ParallelEnv):
+class HideAndSeekRewardWrapper(BaseParallelWrapper):
+    """Zero-sum asymmetric shooter vs. hider reward wrapper for ``multi_duel_hide_and_seek``."""
+
     roles = {"agent_0": "shooter", "agent_1": "hider"}
     role_codes = {"agent_0": 0.0, "agent_1": 1.0}
     outcome_codes = {
@@ -490,44 +440,30 @@ class HideAndSeekRewardWrapper(ParallelEnv):
         damage_shaping: float = _HIDE_AND_SEEK_DAMAGE_SHAPING,
         yaw_shaping: float = _HIDE_AND_SEEK_YAW_SHAPING,
         gamma: float = 0.99,
-    ):
-        self.env = env
+    ) -> None:
+        super().__init__(env)
         self.win_reward = float(win_reward)
         self.damage_shaping = float(damage_shaping)
         self.yaw_shaping = float(yaw_shaping)
         self.gamma = float(gamma)
-        self.metadata = getattr(env, "metadata", {})
-        self.possible_agents = env.possible_agents
-        self.agents = env.agents
         self._previous_deaths: dict[str, float] = {}
-        self._previous_shooter_ammo: Optional[float] = None
-        self._previous_damage: Optional[float] = None
-        self._previous_yaw_potential: Optional[float] = None
+        self._previous_shooter_ammo: float | None = None
+        self._previous_damage: float | None = None
+        self._previous_yaw_potential: float | None = None
         self._rocket_shots = 0.0
         self._spawn_retries = 0
-
-    def action_space(self, agent: str):
-        return self.env.action_space(agent)
-
-    def observation_space(self, agent: str):
-        return self.env.observation_space(agent)
+        self._round_done = False
 
     @property
-    def state_space(self):
-        return self.env.state_space
+    def agents(self):
+        return [] if self._round_done else self.env.agents
 
-    def state(self):
-        return self.env.state()
-
-    def state_observation(self, agent: str):
-        return self.env.state_observation(agent)
-
-    @property
-    def num_agents(self) -> int:
-        return getattr(self.env, "num_agents", len(self.possible_agents))
+    @agents.setter
+    def agents(self, value) -> None:
+        self._round_done = not value
 
     def _validate_and_annotate(self, infos: dict[str, Any]) -> None:
-        if set(self.agents) != set(self.roles):
+        if set(infos) != set(self.roles):
             raise ValueError(
                 "HideAndSeekRewardWrapper requires exactly agent_0 (shooter) "
                 "and agent_1 (hider)"
@@ -553,8 +489,7 @@ class HideAndSeekRewardWrapper(ParallelEnv):
         return False
 
     @staticmethod
-    def _yaw_potential(info: dict[str, Any]) -> Optional[float]:
-        """phi(s) = -|yaw error| / 180 for the shooter, None when not measurable."""
+    def _yaw_potential(info: dict[str, Any]) -> float | None:
         yaw = info.get(_HS_SHOOTER_YAW_ERROR_MDEG)
         if yaw is None:
             return None
@@ -567,7 +502,7 @@ class HideAndSeekRewardWrapper(ParallelEnv):
 
     def _start_round(self, infos: dict[str, Any]) -> None:
         self._previous_deaths = {
-            agent: float(infos[agent]["DEATHCOUNT"]) for agent in self.agents
+            agent: float(infos[agent]["DEATHCOUNT"]) for agent in self.roles
         }
         shooter_ammo = infos["agent_0"].get("SELECTED_WEAPON_AMMO")
         self._previous_shooter_ammo = (
@@ -580,11 +515,9 @@ class HideAndSeekRewardWrapper(ParallelEnv):
             info["hide_and_seek_rocket_shots"] = self._rocket_shots
             info["hide_and_seek_spawn_retries"] = float(self._spawn_retries)
 
-    def reset(
-        self, seed: Optional[int] = None, options: Optional[dict[str, Any]] = None
-    ):
+    def reset(self, seed=None, options=None):
+        self._round_done = False
         obs, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
         self._validate_and_annotate(infos)
         self._spawn_retries = 0
         while (
@@ -592,7 +525,6 @@ class HideAndSeekRewardWrapper(ParallelEnv):
         ):
             self._spawn_retries += 1
             obs, infos = self.env.reset(seed=None, options=options)
-            self.agents = self.env.agents[:]
             self._validate_and_annotate(infos)
         self._start_round(infos)
         return obs, infos
@@ -612,7 +544,6 @@ class HideAndSeekRewardWrapper(ParallelEnv):
             self._previous_shooter_ammo = shooter_ammo
 
     def _shooter_damage_delta(self, infos: dict[str, Any]) -> float:
-        """Damage dealt by the shooter this step"""
         dealt = infos["agent_0"].get("DAMAGECOUNT")
         if dealt is None:
             return 0.0
@@ -620,11 +551,9 @@ class HideAndSeekRewardWrapper(ParallelEnv):
         previous = dealt if self._previous_damage is None else self._previous_damage
         self._previous_damage = dealt
         delta = dealt - previous
-        # the counter only grows within a round; a drop means the engine reset it
         return delta if delta > 1e-8 else 0.0
 
     def _damage_shaping(self, dealt: float) -> dict[str, float]:
-        """Zero sum"""
         if not self.damage_shaping or dealt <= 0.0:
             return {"agent_0": 0.0, "agent_1": 0.0}
         return {
@@ -633,7 +562,6 @@ class HideAndSeekRewardWrapper(ParallelEnv):
         }
 
     def _yaw_shaping(self, infos: dict[str, Any], terminal: bool) -> float:
-        """For shooter: scale * (gamma * phi(s') - phi(s))"""
         if not self.yaw_shaping:
             return 0.0
         previous = self._previous_yaw_potential
@@ -645,15 +573,21 @@ class HideAndSeekRewardWrapper(ParallelEnv):
         return self.yaw_shaping * (self.gamma * next_potential - previous)
 
     def step(self, actions: dict[str, Any]):
+        if not self.agents:
+            return {}, {}, {}, {}, {}
         obs, _, terminations, truncations, infos = self.env.step(actions)
+        if not infos:
+            self._round_done = True
+            return {}, {}, {}, {}, {}
         self._validate_and_annotate(infos)
 
         self._update_rocket_shots(infos)
         for info in infos.values():
             info["hide_and_seek_rocket_shots"] = self._rocket_shots
 
+        acted_agents = list(infos)
         died = {}
-        for agent in self.agents:
+        for agent in acted_agents:
             reset_info = _reset_info(infos[agent])
             if reset_info is not None and "DEATHCOUNT" in reset_info:
                 self._previous_deaths[agent] = float(reset_info["DEATHCOUNT"])
@@ -668,13 +602,11 @@ class HideAndSeekRewardWrapper(ParallelEnv):
         timed_out = bool(truncations) and all(truncations.values())
         budget_spent = float(infos["agent_0"].get(_HS_ROUND_OVER, 0.0) or 0.0) > 0
         dealt = self._shooter_damage_delta(infos)
-        rewards = {agent: 0.0 for agent in self.agents}
+        rewards = {agent: 0.0 for agent in acted_agents}
 
         if shooter_died and hider_died:
             outcome = "draw"
         elif hider_died:
-            # a kill always comes with shooter damage in the same step; a death
-            # without it is the instant-death pit
             outcome = "shooter_win" if dealt > 0.0 else "hider_suicide"
             rewards = {"agent_0": self.win_reward, "agent_1": -self.win_reward}
         elif shooter_died:
@@ -688,30 +620,22 @@ class HideAndSeekRewardWrapper(ParallelEnv):
 
         shaped = self._damage_shaping(dealt)
         shaped["agent_0"] += self._yaw_shaping(infos, terminal=outcome != "ongoing")
-        for agent in self.agents:
+        for agent in acted_agents:
             rewards[agent] = float(rewards.get(agent, 0.0)) + shaped.get(agent, 0.0)
 
         if shooter_died or hider_died or (budget_spent and not timed_out):
-            terminations = {agent: True for agent in self.agents}
-            truncations = {agent: False for agent in self.agents}
+            terminations = {agent: True for agent in acted_agents}
+            truncations = {agent: False for agent in acted_agents}
         for info in infos.values():
             info["hide_and_seek_outcome_code"] = self.outcome_codes[outcome]
         if outcome != "ongoing":
-            self.agents = []
+            self._round_done = True
 
         return obs, rewards, terminations, truncations, infos
 
-    def render(self):
-        return self.env.render()
 
-    def close(self):
-        return self.env.close()
-
-
-class HealthGatheringRewardWrapper(ParallelEnv):
-    """
-    Dense shaping on HEALTH. Optional sparse goal on reaching max health.
-    """
+class HealthGatheringRewardWrapper(BaseParallelWrapper):
+    """Medkit pickup bonus and death penalty for ``health_gathering_multi_agent``."""
 
     def __init__(
         self,
@@ -721,85 +645,53 @@ class HealthGatheringRewardWrapper(ParallelEnv):
         medkit_reward: float = 1.0,
         health_key: str = "HEALTH",
         dead_key: str = "DEAD",
-    ):
-        self.env = env
+    ) -> None:
+        super().__init__(env)
         self.death_penalty = death_penalty
         self.medkit_reward = medkit_reward
         self.health_key = health_key
         self.dead_key = dead_key
-        self.prev_health: dict[str, Optional[float]] = {}
-        self.possible_agents = env.possible_agents
-        self.agents = env.agents
+        self.prev_health: dict[str, float | None] = {}
 
-    def action_space(self, agent: str):
-        return self.env.action_space(agent)
-
-    def observation_space(self, agent: str):
-        return self.env.observation_space(agent)
-
-    @property
-    def state_space(self):
-        return self.env.state_space
-
-    def state(self):
-        return self.env.state()
-
-    def state_observation(self, agent: str):
-        return self.env.state_observation(agent)
-
-    @property
-    def num_agents(self) -> int:
-        return getattr(self.env, "num_agents", len(self.possible_agents))
-
-    def reset(
-        self, seed: Optional[int] = None, options: Optional[dict[str, Any]] = None
-    ):
+    def reset(self, seed=None, options=None):
         obs, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
-        self.prev_health = {a: infos[a][self.health_key] for a in self.agents}
-        for a in self.agents:
-            infos[a]["death_penalty"] = 0.0
+        self.prev_health = {a: infos[a][self.health_key] for a in infos}
+        for info in infos.values():
+            info["death_penalty"] = 0.0
         return obs, infos
 
     def step(self, actions: dict[str, Any]):
         obs, rewards, terminations, truncations, infos = self.env.step(actions)
+        if not infos:
+            return obs, rewards, terminations, truncations, infos
 
-        for a in self.agents:
-            reset_info = _reset_info(infos[a])
+        for agent, info in infos.items():
+            reset_info = _reset_info(info)
             if reset_info is not None:
-                self.prev_health[a] = reset_info.get(
-                    self.health_key, self.prev_health[a]
+                self.prev_health[agent] = reset_info.get(
+                    self.health_key, self.prev_health.get(agent)
                 )
 
-            r = rewards[a]
-            h_cur = infos[a].get(self.health_key, 0.0)
-            h_prev = self.prev_health[a]
+            r = rewards[agent]
+            h_cur = info.get(self.health_key, 0.0)
+            h_prev = self.prev_health.get(agent, h_cur)
 
-            if h_cur > h_prev:
+            if h_prev is not None and h_cur > h_prev:
                 r += self.medkit_reward
 
-            died = bool(infos[a]["just_died"])
+            died = bool(info["just_died"])
             penalty = self.death_penalty if died else 0.0
             r += penalty
-            infos[a]["death_penalty"] = penalty
+            info["death_penalty"] = penalty
 
-            rewards[a] = r
-            self.prev_health[a] = h_cur
+            rewards[agent] = r
+            self.prev_health[agent] = h_cur
 
         return obs, rewards, terminations, truncations, infos
 
-    def render(self):
-        return self.env.render()
 
-    def close(self):
-        return self.env.close()
-
-
-class RemedyRushRewardWrapper(ParallelEnv):
-    """
-    Reward shaping for remedy_rush. Health pickups give a positive reward;
-    armor pickups give a negative reward (penalty).
-    """
+class RemedyRushRewardWrapper(BaseParallelWrapper):
+    """Health gain minus armor gain shaping for ``remedy_rush_multi_agent``."""
 
     def __init__(
         self,
@@ -807,81 +699,52 @@ class RemedyRushRewardWrapper(ParallelEnv):
         *,
         health_key: str = "HEALTH",
         armor_key: str = "ARMOR",
-    ):
-        self.env = env
+    ) -> None:
+        super().__init__(env)
         self.health_key = health_key
         self.armor_key = armor_key
-        self.prev_health: dict[str, Optional[float]] = {}
-        self.prev_armor: dict[str, Optional[float]] = {}
-        self.possible_agents = env.possible_agents
-        self.agents = env.agents
+        self.prev_health: dict[str, float | None] = {}
+        self.prev_armor: dict[str, float | None] = {}
 
-    def action_space(self, agent: str):
-        return self.env.action_space(agent)
-
-    def observation_space(self, agent: str):
-        return self.env.observation_space(agent)
-
-    @property
-    def state_space(self):
-        return self.env.state_space
-
-    def state(self):
-        return self.env.state()
-
-    def state_observation(self, agent: str):
-        return self.env.state_observation(agent)
-
-    @property
-    def num_agents(self) -> int:
-        return getattr(self.env, "num_agents", len(self.possible_agents))
-
-    def reset(
-        self, seed: Optional[int] = None, options: Optional[dict[str, Any]] = None
-    ):
+    def reset(self, seed=None, options=None):
         obs, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
-        self.prev_health = {a: infos[a].get(self.health_key, 0.0) for a in self.agents}
-        self.prev_armor = {a: infos[a].get(self.armor_key, 0.0) for a in self.agents}
+        self.prev_health = {a: infos[a].get(self.health_key, 0.0) for a in infos}
+        self.prev_armor = {a: infos[a].get(self.armor_key, 0.0) for a in infos}
         return obs, infos
 
     def step(self, actions: dict[str, Any]):
         obs, rewards, terminations, truncations, infos = self.env.step(actions)
+        if not infos:
+            return obs, rewards, terminations, truncations, infos
 
-        for a in self.agents:
-            reset_info = _reset_info(infos[a])
+        for agent, info in infos.items():
+            reset_info = _reset_info(info)
             if reset_info is not None:
-                self.prev_health[a] = reset_info.get(
-                    self.health_key, self.prev_health[a]
+                self.prev_health[agent] = reset_info.get(
+                    self.health_key, self.prev_health.get(agent)
                 )
-                self.prev_armor[a] = reset_info.get(self.armor_key, self.prev_armor[a])
+                self.prev_armor[agent] = reset_info.get(
+                    self.armor_key, self.prev_armor.get(agent)
+                )
 
-            r = rewards[a]
-            h_cur = infos[a].get(self.health_key, 0.0)
-            h_prev = self.prev_health[a]
-            armor_cur = infos[a].get(self.armor_key, 0.0)
-            armor_prev = self.prev_armor[a]
+            r = rewards[agent]
+            h_cur = info.get(self.health_key, 0.0)
+            h_prev = self.prev_health.get(agent, h_cur)
+            armor_cur = info.get(self.armor_key, 0.0)
+            armor_prev = self.prev_armor.get(agent, armor_cur)
 
-            r += h_cur - h_prev
-            r -= armor_cur - armor_prev
+            r += h_cur - (0.0 if h_prev is None else h_prev)
+            r -= armor_cur - (0.0 if armor_prev is None else armor_prev)
 
-            rewards[a] = r
-            self.prev_health[a] = h_cur
-            self.prev_armor[a] = armor_cur
+            rewards[agent] = r
+            self.prev_health[agent] = h_cur
+            self.prev_armor[agent] = armor_cur
 
         return obs, rewards, terminations, truncations, infos
 
-    def render(self):
-        return self.env.render()
 
-    def close(self):
-        return self.env.close()
-
-
-class PitfallRewardWrapper(ParallelEnv):
-    """
-    Dense shaping on POSITION_X (forward-only). Optional sparse goal on crossing goal_x.
-    """
+class PitfallRewardWrapper(BaseParallelWrapper):
+    """Forward progress shaping on ``POSITION_X`` for ``pitfall_multi_agent``."""
 
     def __init__(
         self,
@@ -890,13 +753,13 @@ class PitfallRewardWrapper(ParallelEnv):
         scaler: float = 0.01,
         death_penalty: float = -1.0,
         keep_lb: bool = True,
-        goal_x: Optional[float] = None,
+        goal_x: float | None = None,
         goal_reward: float = 10.0,
         pos_key: str = "POSITION_X",
         dead_key: str = "DEAD",
         x_start: float = 32.0,
-    ):
-        self.env = env
+    ) -> None:
+        super().__init__(env)
         self.scaler = float(scaler)
         self.death_penalty = float(death_penalty)
         self.keep_lb = bool(keep_lb)
@@ -906,93 +769,62 @@ class PitfallRewardWrapper(ParallelEnv):
         self.dead_key = dead_key
         self.x_start = float(x_start)
 
-        self._prev_x: dict[str, Optional[float]] = {}
+        self._prev_x: dict[str, float | None] = {}
         self._best_x: dict[str, float] = {}
         self._goal_given: dict[str, bool] = {}
 
-        self.metadata = getattr(env, "metadata", {})
-        self.possible_agents = env.possible_agents
-        self.agents = env.agents
-
-    def action_space(self, agent: str):
-        return self.env.action_space(agent)
-
-    def observation_space(self, agent: str):
-        return self.env.observation_space(agent)
-
-    @property
-    def state_space(self):
-        return self.env.state_space
-
-    def state(self):
-        return self.env.state()
-
-    def state_observation(self, agent: str):
-        return self.env.state_observation(agent)
-
-    @property
-    def num_agents(self) -> int:
-        return getattr(self.env, "num_agents", len(self.possible_agents))
-
-    def reset(
-        self, seed: Optional[int] = None, options: Optional[dict[str, Any]] = None
-    ):
+    def reset(self, seed=None, options=None):
         obs, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
-        self._prev_x = {a: infos[a].get(self.pos_key, None) for a in self.agents}
+        self._prev_x = {a: infos[a].get(self.pos_key, None) for a in infos}
         self._best_x = {
             a: (self._prev_x[a] if self._prev_x[a] is not None else -np.inf)
-            for a in self.agents
+            for a in infos
         }
-        self._goal_given = {a: False for a in self.agents}
+        self._goal_given = {a: False for a in infos}
         return obs, infos
 
     def step(self, actions: dict[str, Any]):
         obs, base_rewards, terminations, truncations, infos = self.env.step(actions)
+        if not infos:
+            return obs, base_rewards, terminations, truncations, infos
 
         shaped: dict[str, float] = {}
-        for a in self.agents:
-            reset_info = _reset_info(infos[a])
+        for agent, info in infos.items():
+            reset_info = _reset_info(info)
             if reset_info is not None:
                 reset_x = reset_info.get(self.pos_key, None)
-                self._prev_x[a] = reset_x
-                self._best_x[a] = reset_x if reset_x is not None else self.x_start
-                self._goal_given[a] = False
+                self._prev_x[agent] = reset_x
+                self._best_x[agent] = reset_x if reset_x is not None else self.x_start
+                self._goal_given[agent] = False
 
-            r = float(base_rewards.get(a, 0.0))
-            x_cur = infos[a].get(self.pos_key, None)
-            x_prev = self._prev_x.get(a, None)
+            r = float(base_rewards.get(agent, 0.0))
+            x_cur = info.get(self.pos_key, None)
+            x_prev = self._prev_x.get(agent, None)
 
             if x_prev is not None and x_cur is not None:
                 if self.keep_lb:
-                    inc = max(0.0, x_cur - max(self._best_x[a], x_prev))
+                    best = self._best_x.get(agent, -np.inf)
+                    inc = max(0.0, x_cur - max(best, x_prev))
                     if inc > 0:
                         r += self.scaler * inc
-                    self._best_x[a] = max(self._best_x[a], x_cur)
+                    self._best_x[agent] = max(best, x_cur)
                 else:
                     dx = max(0.0, x_cur - x_prev)
                     if dx > 0:
                         r += self.scaler * dx
 
-            info_a = infos.get(a, {})
-            just_died = bool(info_a.get("just_died", False))
-            dead_now = bool(info_a.get(self.dead_key, 0))
+            just_died = bool(info.get("just_died", False))
+            dead_now = bool(info.get(self.dead_key, 0))
             if just_died or (dead_now and not just_died):
                 r += self.death_penalty
-                self._best_x[a] = self.x_start  # reset best_x on death
+                self._best_x[agent] = self.x_start
 
-            if self.goal_x is not None and not self._goal_given.get(a, False):
+            if self.goal_x is not None and not self._goal_given.get(agent, False):
                 if x_cur is not None and x_cur > float(self.goal_x):
                     r += self.goal_reward
-                    self._goal_given[a] = True
+                    self._goal_given[agent] = True
 
-            shaped[a] = r
-            self._prev_x[a] = x_cur
+            shaped[agent] = r
+            self._prev_x[agent] = x_cur
 
         return obs, shaped, terminations, truncations, infos
-
-    def render(self):
-        return self.env.render()
-
-    def close(self):
-        return self.env.close()

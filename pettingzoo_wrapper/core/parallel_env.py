@@ -1,3 +1,5 @@
+"""Process-isolated multi-agent ViZDoom PettingZoo ParallelEnv backend."""
+
 from __future__ import annotations
 
 import multiprocessing as mp
@@ -13,12 +15,13 @@ from multiprocessing.connection import Connection
 import numpy as np
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.audio_observations import uses_audio_observations
-from vizdoom.pettingzoo_wrapper.base_env_common import (
+from vizdoom.pettingzoo_wrapper.core.base_env import (
+    DEFAULT_RESPAWN_DELAY,
+    RESET_SETTLE_TICS,
     VizdoomParallelEnvBase,
     configure_doom_game,
 )
-from vizdoom.pettingzoo_wrapper.utils import (
+from vizdoom.pettingzoo_wrapper.core.utils import (
     Observation,
     get_live_game_vars,
     get_privileged_state,
@@ -28,20 +31,29 @@ from vizdoom.pettingzoo_wrapper.utils import (
 )
 
 
-ctx = mp.get_context("fork")
-# Similar to +viz_connect_timeout 60
+def _get_fork_context():
+    try:
+        return mp.get_context("fork")
+    except ValueError as exc:
+        raise RuntimeError(
+            "VizdoomParallelEnv requires a POSIX platform supporting multiprocessing 'fork'."
+        ) from exc
+
+
+ctx = _get_fork_context() if "fork" in mp.get_all_start_methods() else None
+
+# Matches +viz_connect_timeout 60
 _CONNECT_TIMEOUT = 60.0
 _INIT_TIMEOUT = 90.0
 _STEP_TIMEOUT = 30.0
 _RESET_TIMEOUT = 30.0
-_RESET_SETTLE_TICS = 35
+_RESET_SETTLE_TICS = RESET_SETTLE_TICS
 _HIDDEN_RECOVERY_ATTEMPTS = 1
 _INIT_STAGGER_SEC = 0.05
 _MAX_INIT_ATTEMPTS = 5
 _INIT_SLOT_TIMEOUT = 120.0
 _INIT_RETRY_BACKOFF_SEC = 1.0
 _INIT_PORT_STRIDE = 20
-# Parent waits for "ready" accordingly
 _PROCESS_INIT_TIMEOUT = (
     _MAX_INIT_ATTEMPTS
     * (_INIT_SLOT_TIMEOUT + _INIT_TIMEOUT + _CONNECT_TIMEOUT + _INIT_RETRY_BACKOFF_SEC)
@@ -50,7 +62,7 @@ _PROCESS_INIT_TIMEOUT = (
 
 
 def _settle_game_after_reset(game, step_barrier) -> None:
-    """Advance ACS setup tics without exposing them as policy steps."""
+    """Advance synchronized ACS setup tics without exposing them as policy steps."""
     noop = [0.0] * game.get_available_buttons_size()
     game.set_action(noop)
     for tic in range(_RESET_SETTLE_TICS):
@@ -66,10 +78,10 @@ def _max_parallel_init(num_agents: int) -> int:
     return max(1, cpus // max(1, int(num_agents)))
 
 
-# Info keys that _attach_pending_reset_infos adds for video and reward wrappers
+# Info keys consumed by wrappers and stripped by InternalInfoFilter.
 INTERNAL_INFO_KEYS = ("_hidden_reset", "reset_info", "_notifications")
 
-# Info key holding engine ground truth, present only when privileged_info=True. Intended for Oracle runs
+# Info key holding engine ground truth when privileged_info=True.
 PRIVILEGED_INFO_KEY = "privileged"
 
 
@@ -86,7 +98,7 @@ class _AgentWorkerCrashed(RuntimeError):
     pass
 
 
-# Only one mutex is needed for SharedMemory
+# Serializes SharedMemory creation and fork() against resource_tracker locks.
 _FORK_LOCK = threading.Lock()
 
 
@@ -108,14 +120,17 @@ def _agent_worker_thread(  # noqa: C901
     ticrate: int,
     seed: int | None,
     verbose: bool,
-    audio_diagnostics: bool,
     available_buttons: tuple[vzd.Button, ...],
     privileged_info: bool = False,
+    audio_observations: bool = False,
+    player_colorsets: tuple[int, ...] | None = None,
+    respawn_delay: int = DEFAULT_RESPAWN_DELAY,
+    extra_game_variables: tuple[vzd.GameVariable, ...] = (),
 ) -> None:
     game = None
     available_game_vars = []
     frames_advanced = 0
-    audio = uses_audio_observations(config_path)
+    audio = bool(audio_observations)
     notifications = False
 
     def _write_frame(state) -> None:
@@ -161,11 +176,11 @@ def _agent_worker_thread(  # noqa: C901
                         agent_idx=agent_id,
                         available_buttons=available_buttons,
                         privileged_info=privileged_info,
+                        audio_observations=audio,
+                        player_colorsets=player_colorsets,
+                        respawn_delay=respawn_delay,
+                        extra_game_variables=extra_game_variables,
                     )
-                    if audio_diagnostics:
-                        game.add_available_game_variable(vzd.GameVariable.POSITION_X)
-                        game.add_available_game_variable(vzd.GameVariable.POSITION_Y)
-                        game.add_available_game_variable(vzd.GameVariable.ANGLE)
                     if not is_host:
                         time.sleep(0.5 + random.uniform(0.5, 1.0))
                     notifications = game.is_notifications_buffer_enabled()
@@ -183,6 +198,11 @@ def _agent_worker_thread(  # noqa: C901
                 if task.cmd == "reset":
                     game.new_episode()
                     _settle_game_after_reset(game, step_barrier)
+                    if game.is_episode_finished():
+                        raise RuntimeError(
+                            f"Agent {agent_id} episode already finished during reset settling "
+                            "(check episode_timeout > 35 tics)"
+                        )
                     state = game.get_state()
                     info = {
                         "num_frames": 1,
@@ -195,12 +215,9 @@ def _agent_worker_thread(  # noqa: C901
                         info["_notifications"] = [
                             state.notifications_buffer if state is not None else ""
                         ]
-                    if audio_diagnostics:
-                        info["audio_buffer"] = np.array(state.audio_buffer, copy=True)
                     if privileged_info:
                         info[PRIVILEGED_INFO_KEY] = get_privileged_state(game)
                     frames_advanced = 0
-                    # Frames go through shared memory
                     _write_frame(state)
                     result_queue.put(
                         {
@@ -213,7 +230,6 @@ def _agent_worker_thread(  # noqa: C901
                     continue
 
                 if task.cmd == "command":
-                    # console command (like `puke <script> <arg>` to start an ACS script)
                     game.send_game_command(str(task.command))
                     result_queue.put({"status": "ok"})
                     continue
@@ -226,54 +242,57 @@ def _agent_worker_thread(  # noqa: C901
                 was_dead_before = game.is_player_dead()
                 died_during_step = False
                 game.set_action(action)
-                snapshots = []
+                snapshots: list[str] = []
+                executed_tics = 0
+                step_reward = 0.0
+                finished = bool(game.is_episode_finished())
+
                 for tic in range(tics):
                     update_state = tic == tics - 1
-                    game.advance_action(1, update_state or notifications)
-                    if game.is_player_dead():
-                        died_during_step = True
-                    if notifications:
-                        text_state = game.get_state()
-                        snapshot = (
-                            text_state.notifications_buffer
-                            if text_state is not None
-                            else ""
-                        )
-                        if not snapshots or snapshot != snapshots[-1]:
-                            snapshots.append(snapshot)
+                    if not finished:
+                        game.advance_action(1, update_state or notifications)
+                        executed_tics += 1
+                        if game.is_player_dead():
+                            died_during_step = True
+                        finished = bool(game.is_episode_finished())
+                        if notifications:
+                            step_reward += float(game.get_last_reward())
+                            text_state = game.get_state()
+                            snapshot = (
+                                text_state.notifications_buffer
+                                if text_state is not None
+                                else ""
+                            )
+                            if not snapshots or snapshot != snapshots[-1]:
+                                snapshots.append(snapshot)
+                        elif update_state or finished:
+                            step_reward = float(game.get_last_reward())
                     if not update_state:
-                        # Keep synchronous multiplayer peers on the same tic
+                        # Keep all synchronous multiplayer peers aligned across every tic barrier.
                         step_barrier.wait(timeout=_STEP_TIMEOUT)
-                reward = float(game.get_last_reward())
+
                 is_dead = game.is_player_dead()
                 just_died = died_during_step and not was_dead_before
                 episode_finished = bool(game.is_episode_finished())
                 truncated = episode_finished and bool(game.is_episode_timeout_reached())
                 terminated = episode_finished and not truncated
-                frames_advanced += tics
+                frames_advanced += executed_tics
                 state = game.get_state()
                 info = {
-                    "num_frames": 1,
+                    "num_frames": executed_tics,
                     "player_dead": is_dead,
                     "just_died": just_died,
                     "step": frames_advanced,
                 }
-                # Read vars from the engine as `state` is None on terminal step
                 info.update(get_live_game_vars(game, available_game_vars))
                 if notifications:
                     info["_notifications"] = snapshots
-                if audio_diagnostics:
-                    info["audio_buffer"] = (
-                        None
-                        if state is None or state.audio_buffer is None
-                        else np.array(state.audio_buffer, copy=True)
-                    )
                 if privileged_info:
                     info[PRIVILEGED_INFO_KEY] = get_privileged_state(game)
                 _write_frame(state)
                 result_queue.put(
                     {
-                        "reward": reward,
+                        "reward": step_reward,
                         "terminated": terminated,
                         "truncated": truncated,
                         "info": info,
@@ -305,10 +324,13 @@ class _AgentWorkerCoordinator:
         ticrate: int,
         seed: int | None,
         verbose: bool,
-        audio_diagnostics: bool,
         available_buttons: tuple[vzd.Button, ...],
         frames: Observation,
         privileged_info: bool = False,
+        audio_observations: bool = False,
+        player_colorsets: tuple[int, ...] | None = None,
+        respawn_delay: int = DEFAULT_RESPAWN_DELAY,
+        extra_game_variables: tuple[vzd.GameVariable, ...] = (),
     ) -> None:
         self.config_path = config_path
         self.resolution = resolution
@@ -323,12 +345,13 @@ class _AgentWorkerCoordinator:
         self.ticrate = int(ticrate)
         self.seed = seed
         self.verbose = bool(verbose)
-        self.audio_diagnostics = bool(audio_diagnostics)
         self.available_buttons = available_buttons
         self.privileged_info = bool(privileged_info)
-        self._shm_frames = (
-            frames  # Inherit through fork(), mapped MAP_SHARED by the parent
-        )
+        self.audio_observations = bool(audio_observations)
+        self.player_colorsets = player_colorsets
+        self.respawn_delay = int(respawn_delay)
+        self.extra_game_variables = tuple(extra_game_variables)
+        self._shm_frames = frames
         self._agent_worker_task_queues: list[queue.Queue[_Task]] = []
         self._agent_worker_result_queues: list[queue.Queue[dict]] = []
         self._agent_worker_threads: list[threading.Thread] = []
@@ -383,9 +406,12 @@ class _AgentWorkerCoordinator:
                     ticrate=self.ticrate,
                     seed=(None if self.seed is None else int(self.seed) + agent_id),
                     verbose=self.verbose,
-                    audio_diagnostics=self.audio_diagnostics,
                     available_buttons=self.available_buttons,
                     privileged_info=self.privileged_info,
+                    audio_observations=self.audio_observations,
+                    player_colorsets=self.player_colorsets,
+                    respawn_delay=self.respawn_delay,
+                    extra_game_variables=self.extra_game_variables,
                 ),
                 daemon=True,
             )
@@ -426,7 +452,7 @@ class _AgentWorkerCoordinator:
                 if init_attempt < _MAX_INIT_ATTEMPTS:
                     time.sleep(min(_INIT_RETRY_BACKOFF_SEC, 0.2 * init_attempt))
         raise RuntimeError(
-            "Failed to initialize COMRAD agent workers after retries "
+            "Failed to initialize ViZDoom multiplayer agent workers after retries "
             f"(slot={self.slot_index}, seed={self.seed}, base_port={self.base_port}): {last_error}"
         )
 
@@ -470,11 +496,10 @@ class _AgentWorkerCoordinator:
     def reset(self) -> dict:
         tasks = [_Task("reset") for _ in range(self.num_agents)]
         results = self._dispatch(tasks, _RESET_TIMEOUT)
-        infos = {}
-        for agent_id, result in enumerate(results):
-            infos[f"agent_{agent_id}"] = result["info"]
-        # obs are written into shared memory by worker threads
-        # parent process reads them from the mapping
+        infos = {
+            f"agent_{agent_id}": result["info"]
+            for agent_id, result in enumerate(results)
+        }
         return {"infos": infos}
 
     def step(self, actions: list[list[float]]) -> dict:
@@ -490,13 +515,9 @@ class _AgentWorkerCoordinator:
         for agent_id, result in enumerate(results):
             agent_name = f"agent_{agent_id}"
             rewards[agent_name] = float(result["reward"])
-            terminated = bool(result.get("terminated", False))
-            truncated = bool(result.get("truncated", False))
-            terminations[agent_name] = terminated
-            truncations[agent_name] = truncated
-            info = result["info"]
-            info["num_frames"] = self.skip_frames
-            infos[agent_name] = info
+            terminations[agent_name] = bool(result.get("terminated", False))
+            truncations[agent_name] = bool(result.get("truncated", False))
+            infos[agent_name] = result["info"]
 
         return {
             "rewards": rewards,
@@ -506,7 +527,7 @@ class _AgentWorkerCoordinator:
         }
 
     def send_game_command(self, command: str, agent_id: int = 0) -> dict:
-        """Run a console command in one agent's game (only that worker is dispatched)."""
+        """Run a console command in one agent's game."""
         if not 0 <= int(agent_id) < self.num_agents:
             raise ValueError(f"agent_id {agent_id} out of range")
         self._agent_worker_task_queues[int(agent_id)].put(
@@ -582,6 +603,13 @@ def _agent_worker_process_main(conn: Connection, kwargs: dict) -> None:
 
 
 class VizdoomParallelEnv(VizdoomParallelEnvBase):
+    """PettingZoo ``ParallelEnv`` backed by networked ViZDoom instances in a worker process.
+
+    Uses a fixed-roster joint episode lifecycle: once any agent terminates or truncates,
+    the step returns observations, rewards, flags, and infos for all agents that acted,
+    and ``self.agents`` becomes ``[]`` until the next ``reset()``.
+    """
+
     def __init__(self, **kwargs) -> None:
         barrier_timeout = kwargs.pop("barrier_timeout", _STEP_TIMEOUT)
         self._barrier_timeout = (
@@ -590,11 +618,10 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
         self._daemon = bool(kwargs.get("daemon", True))
         self._slot_index = int(kwargs.pop("slot_index", 0))
         super().__init__(**kwargs)
-        # the pipe carries rewards/flags/infos
         self._shm_obs_shape = (self._num_agents, *self._raw_obs_shape)
         self._shms: dict[str, shared_memory.SharedMemory] = {}
         self._parent_conn: Connection | None = None
-        self._process: ctx.Process | None = None
+        self._process = None
         self._pending_reset_infos: dict[str, dict] | None = None
         self._pending_hidden_reset = False
         self._current_agent_worker_port = int(self.port)
@@ -622,9 +649,9 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
             raise
 
     def _spawn_agent_worker_process(self) -> None:
-        assert ctx.get_start_method() == "fork"
-        parent_conn, child_conn = ctx.Pipe(duplex=True)
-        process = ctx.Process(
+        fork_ctx = _get_fork_context() if ctx is None else ctx
+        parent_conn, child_conn = fork_ctx.Pipe(duplex=True)
+        process = fork_ctx.Process(
             target=_agent_worker_process_main,
             kwargs=dict(
                 conn=child_conn,
@@ -642,25 +669,25 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
                     ticrate=self.ticrate,
                     seed=self._ext_seed,
                     verbose=self.verbose,
-                    audio_diagnostics=self.audio_diagnostics,
                     available_buttons=self.available_buttons,
                     privileged_info=self.privileged_info,
+                    audio_observations=self._audio_observations,
+                    player_colorsets=self.player_colorsets,
+                    respawn_delay=self.respawn_delay,
+                    extra_game_variables=self.extra_game_variables,
                     frames=self._shm_frames,
                 ),
             ),
             daemon=self._daemon,
         )
-        # Claim mutex so no thread inside resource_tracker
         with _FORK_LOCK:
             process.start()
-        # Drop parent's copy of child end so dead child says EOF in pipe
         child_conn.close()
         self._parent_conn = parent_conn
         self._process = process
         try:
             message = self._recv_message(timeout=_PROCESS_INIT_TIMEOUT)
         except BaseException:
-            # Clean up half-started coordinator
             self._shutdown_agent_worker_process()
             raise
         self._current_agent_worker_port = int(message.get("port", self.port))
@@ -679,7 +706,6 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
                 )
             if self._parent_conn.poll(min(1.0, remaining)):
                 break
-            # Poll for dead child
             if self._process is not None and self._process.exitcode is not None:
                 raise RuntimeError(f"Child worker died ({self._process.exitcode})")
         try:
@@ -733,15 +759,18 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
             for agent_id, agent in enumerate(self.possible_agents)
         }
 
-    def _hidden_reset_after_recovery(self) -> None:
+    def _hidden_reset_after_recovery(
+        self,
+    ) -> tuple[dict[str, Observation], dict[str, dict]]:
         assert self._parent_conn is not None
         self._parent_conn.send({"cmd": "reset"})
         message = self._recv_message(timeout=_RESET_TIMEOUT)
-        self._stack_observations(self._read_shm_observations(), reset=True)
+        obs = self._stack_observations(self._read_shm_observations(), reset=True)
         infos = message["infos"]
         self.agents = self.possible_agents[:]
         self._pending_reset_infos = infos
         self._pending_hidden_reset = True
+        return obs, infos
 
     def _attach_pending_reset_infos(self, infos: dict[str, dict]) -> None:
         if self._pending_reset_infos is None or not self._pending_hidden_reset:
@@ -755,11 +784,14 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
             if not isinstance(info, dict):
                 continue
             info["_hidden_reset"] = True
+            info["recovery"] = True
             reset_info = pending_reset_infos.get(agent_name)
             if reset_info is not None and "reset_info" not in info:
                 info["reset_info"] = reset_info
 
-    def _recover_after_error(self, phase: str, exc: BaseException) -> None:
+    def _recover_after_error(
+        self, phase: str, exc: BaseException
+    ) -> tuple[dict[str, Observation], dict[str, dict]]:
         self._last_recovery_phase = phase
         self._recovery_count += 1
         print(
@@ -770,17 +802,18 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
             flush=True,
         )
         self._restart_agent_worker_process()
-        self._hidden_reset_after_recovery()
+        obs, infos = self._hidden_reset_after_recovery()
         if self.verbose:
             print(
                 f"hidden recovery success slot={self._slot_index} phase={phase} "
                 f"base_port={self.port} current_port={self._current_agent_worker_port}",
                 flush=True,
             )
+        return obs, infos
 
     def _format_backend_failure(self, phase: str, exc: BaseException) -> RuntimeError:
         return RuntimeError(
-            f"COMRAD backend {phase} failed "
+            f"ViZDoom PettingZoo backend {phase} failed "
             f"(slot={self._slot_index}, base_port={self.port}, current_port={self._current_agent_worker_port}, "
             f"init_attempts={self._last_init_attempts}): {type(exc).__name__}: {exc}"
         )
@@ -818,8 +851,11 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
                 raise self._format_backend_failure("reset", retry_exc) from first_error
 
     def step(self, actions):
+        if not self.agents:
+            return {}, {}, {}, {}, {}
+
         flat_actions: list[list[float]] = []
-        for agent in self.agents:
+        for agent in self.possible_agents:
             agent_action = actions.get(agent, self._noop_action())
             encoded = self._encode_env_action(agent_action)
             if len(encoded) != self._act_len:
@@ -840,6 +876,17 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
             truncations = message["truncations"]
             infos = message["infos"]
             self._attach_pending_reset_infos(infos)
+
+            # Fixed-roster joint episode completion: retire all agents together.
+            if any(terminations.values()):
+                for agent in self.possible_agents:
+                    terminations[agent] = True
+                    truncations[agent] = False
+                self.agents = []
+            elif any(truncations.values()):
+                for agent in self.possible_agents:
+                    truncations[agent] = True
+                self.agents = []
             return observations, rewards, terminations, truncations, infos
 
         try:
@@ -849,22 +896,25 @@ class VizdoomParallelEnv(VizdoomParallelEnvBase):
             if _HIDDEN_RECOVERY_ATTEMPTS < 1:
                 raise self._format_backend_failure("step", first_error) from first_error
             try:
-                self._recover_after_error("step", first_error)
-                return _do_step()
+                observations, infos = self._recover_after_error("step", first_error)
+                self._attach_pending_reset_infos(infos)
+                rewards = dict.fromkeys(self.possible_agents, 0.0)
+                terminations = dict.fromkeys(self.possible_agents, False)
+                truncations = dict.fromkeys(self.possible_agents, True)
+                self.agents = []
+                return observations, rewards, terminations, truncations, infos
             except Exception as retry_exc:
                 raise self._format_backend_failure("step", retry_exc) from first_error
 
     def send_game_command(self, command: str, agent_id: int = 0) -> None:
-        """Send a ViZDoom console command through one agent's game.
-        Used for evaluation to start ACS scripts.
-        """
+        """Send a ViZDoom console command through one agent's game."""
         assert self._parent_conn is not None
         self._parent_conn.send(
             {"cmd": "command", "command": str(command), "agent_id": int(agent_id)}
         )
         self._recv_message(timeout=self._barrier_timeout)
 
-    def close(self):
+    def close(self) -> None:
         self._shutdown_agent_worker_process()
         self._shm_frames = {}
         for shm in self._shms.values():

@@ -1,4 +1,6 @@
-"""ViZDoom chat actions and history (bounded to each agent) for communication scenario."""
+"""ViZDoom chat actions and bounded local notification history for communication scenarios."""
+
+from __future__ import annotations
 
 import re
 
@@ -19,7 +21,6 @@ MOTOR_BUTTONS = (
 )
 TEXT_LENGTH = 256
 DEFAULT_ALPHABET_SIZE = 8
-# Policy features
 FEATURE_NAMES = (
     "role_informer",
     "role_operator",
@@ -30,12 +31,12 @@ FEATURE_LENGTH = len(FEATURE_NAMES)
 FEATURE_ROLE_INFORMER = FEATURE_NAMES.index("role_informer")
 FEATURE_ROLE_OPERATOR = FEATURE_NAMES.index("role_operator")
 FEATURE_SEND_AVAILABLE = FEATURE_NAMES.index("send_available")
-# For evaluation only
-DELIVERY_MODES = ("natural", "silence", "swap", "random")
+
+_HIDDEN_INFO_KEYS = ("USER43", "USER48")
 
 
-def make_chat_tokens(alphabet_size=DEFAULT_ALPHABET_SIZE):
-    """Construct a bounded anonymous alphabet. Silence is an extra action."""
+def make_chat_tokens(alphabet_size: int = DEFAULT_ALPHABET_SIZE) -> tuple[str, ...]:
+    """Construct a bounded anonymous alphabet with silence at index 0."""
     if (
         isinstance(alphabet_size, bool)
         or not isinstance(alphabet_size, int)
@@ -45,7 +46,7 @@ def make_chat_tokens(alphabet_size=DEFAULT_ALPHABET_SIZE):
     return ("", *(f"S{i:02d}" for i in range(alphabet_size)))
 
 
-def validate_chat_tokens(tokens):
+def validate_chat_tokens(tokens) -> tuple[str, ...]:
     if isinstance(tokens, str):
         raise ValueError("chat_tokens must be a sequence, not a string")
     tokens = tuple(tokens)
@@ -63,7 +64,7 @@ def validate_chat_tokens(tokens):
     return tokens
 
 
-def clean_notifications(text):
+def clean_notifications(text: str) -> list[str]:
     text = re.sub(r"\x1c(\[[^\]]*\]|.)", "", text)
     lines = []
     for line in text.split("\n"):
@@ -75,14 +76,14 @@ def clean_notifications(text):
 
 
 class NotificationHistory:
-    """Merge overlapping engine snapshots, retaining only local console text."""
+    """Merge overlapping engine console snapshots, retaining only local text."""
 
-    def __init__(self, length=TEXT_LENGTH):
+    def __init__(self, length: int = TEXT_LENGTH) -> None:
         self.length = length
-        self.previous = []
+        self.previous: list[str] = []
         self.text = ""
 
-    def update(self, snapshot):
+    def update(self, snapshot: str) -> list[str]:
         lines = clean_notifications(snapshot)
         overlap = min(len(self.previous), len(lines))
         while overlap and self.previous[-overlap:] != lines[:overlap]:
@@ -95,7 +96,7 @@ class NotificationHistory:
         self.previous = lines
         return new
 
-    def encode(self):
+    def encode(self) -> np.ndarray:
         result = np.zeros(self.length, dtype=np.uint8)
         encoded = self.text.encode("ascii")
         result[: len(encoded)] = np.frombuffer(encoded, dtype=np.uint8)
@@ -103,45 +104,47 @@ class NotificationHistory:
 
 
 class CommunicationWrapper(BaseParallelWrapper):
-    """
-    Factorized actions [motor, message]. Zero/zero is idle silence.
-    Movement and messaging are separate heads so policy sums 2 log-probs.
-    Messages use engine `say` command, with 35 tics send cooldown. Movement can execute during chatting.
+    """Factorized ``[motor, message]`` actions over ViZDoom's ``say`` console channel.
 
-    `delivery` is an evaluation intervention on what the engine says for an accepted send:
-        + natural (the chosen token)
-        + silence (nothing)
-        + swap (symbol order reversed, S00<->S01 for two symbols)
-        + random (a uniform non-silent token from a delivery_seed stream)
-    `observer_info` adds observer-only infos (secret, slot layout, first intended/delivered message). These are not inputs for policy.
+    Zero/zero is idle silence. Messages obey a per-agent ``chat_cooldown_tics``
+    cooldown (35 tics = 1 second at default ticrate). Hidden scenario variables
+    (``USER43``, ``USER48``) are stripped from both top-level ``infos`` and nested
+    ``reset_info`` before downstream wrappers see them.
+
+    Subclasses may override ``_reset_episode_state``, ``_deliver_message``, and
+    ``_observe_extra`` to implement custom channel interventions or diagnostics.
     """
 
     def __init__(
         self,
         env,
         *,
-        communication=True,
-        chat_cooldown_tics=35,
+        communication: bool = True,
+        chat_cooldown_tics: int = 35,
         chat_tokens=None,
-        delivery="natural",
-        delivery_seed=None,
-        observer_info=False,
-    ):
+    ) -> None:
         super().__init__(env)
         if env.possible_agents != ["agent_0", "agent_1"]:
             raise ValueError("Communication requires exactly two agents")
         if chat_cooldown_tics < 0:
             raise ValueError("chat_cooldown_tics must be nonnegative")
-        if delivery not in DELIVERY_MODES:
-            raise ValueError(f"delivery must be one of {DELIVERY_MODES}")
+        if not isinstance(env.action_space("agent_0"), spaces.Discrete):
+            raise ValueError(
+                "CommunicationWrapper requires a Discrete motor action space "
+                "(continuous_actions=True is not supported)"
+            )
+        base_obs_space = env.observation_space("agent_0")
+        if isinstance(base_obs_space, spaces.Dict):
+            raise ValueError(
+                "CommunicationWrapper requires a plain image observation space "
+                "(nested Dict/audio observations are not supported)"
+            )
+
         self.communication = bool(communication)
         self.chat_cooldown_tics = int(chat_cooldown_tics)
         self.chat_tokens = validate_chat_tokens(
             make_chat_tokens() if chat_tokens is None else chat_tokens
         )
-        self.delivery = delivery
-        self.observer_info = bool(observer_info)
-        self._delivery_rng = np.random.default_rng(delivery_seed)
         names = [button.name for button in env.available_buttons]
         if set(names) != set(MOTOR_BUTTONS[1:]):
             raise ValueError("Communication requires the seven movement/USE buttons")
@@ -152,20 +155,32 @@ class CommunicationWrapper(BaseParallelWrapper):
             [len(MOTOR_BUTTONS), len(self.chat_tokens)]
         )
         self._observation_space = spaces.Dict(
-            observation=env.observation_space("agent_0"),
+            observation=base_obs_space,
             notifications=spaces.Box(0, 127, (TEXT_LENGTH,), dtype=np.uint8),
             features=spaces.Box(0.0, 1.0, (FEATURE_LENGTH,), dtype=np.float32),
         )
-        self._observations = {}
+        self._observations: dict[str, dict[str, np.ndarray]] = {}
+        self._reset_episode_state(self.possible_agents)
 
-    def action_space(self, agent):
+    def _reset_episode_state(self, agents) -> None:
+        self._histories = {a: NotificationHistory() for a in agents}
+        self._attempted = dict.fromkeys(agents, 0)
+        self._sent = dict.fromkeys(agents, 0)
+        self._received = dict.fromkeys(agents, 0)
+        self._clue_first_seen = dict.fromkeys(agents, -1.0)
+        self._symbol_sent = {a: [0] * (len(self.chat_tokens) - 1) for a in agents}
+        self._tics = dict.fromkeys(agents, 0)
+        self._start_tics = dict.fromkeys(agents, 0)
+        self._next_send = dict.fromkeys(agents, 0)
+
+    def action_space(self, agent: str) -> spaces.Space:
         return self._action_space
 
-    def observation_space(self, agent):
+    def observation_space(self, agent: str) -> spaces.Space:
         return self._observation_space
 
     @property
-    def state_space(self):
+    def state_space(self) -> spaces.Space:
         fields = {}
         for key, space in self._observation_space.spaces.items():
             assert space.shape is not None
@@ -174,7 +189,7 @@ class CommunicationWrapper(BaseParallelWrapper):
             )
         return spaces.Dict(fields)
 
-    def state_observation(self, agent):
+    def state_observation(self, agent: str):
         return self._observations[agent]
 
     def state(self):
@@ -183,14 +198,23 @@ class CommunicationWrapper(BaseParallelWrapper):
             for key in self._observation_space.spaces
         }
 
-    def _send_available(self, agent):
+    def _send_available(self, agent: str) -> bool:
         return self.communication and self._tics[agent] >= self._next_send[agent]
 
-    def _features(self, agent, informer_player):
-        """
-        ``features`` exports the current role of the agent and the channel state (send availability and remaining cooldown fraction)
-        so a shared actor can mask actions that its role or channel cannot use, and so the centralized critic can see the channel it does not backprop through.
-        """
+    def _deliver_message(self, agent: str, message: int) -> int:
+        """Hook returning the token index to transmit for an accepted send."""
+        return message
+
+    def _observe_extra(
+        self,
+        agent: str,
+        info: dict,
+        secret: float | None,
+        slot0_color: float | None,
+    ) -> None:
+        """Hook for subclasses to attach extra non-policy diagnostics to ``info``."""
+
+    def _features(self, agent: str, informer_player: int) -> np.ndarray:
         features = np.zeros(FEATURE_LENGTH, dtype=np.float32)
         agent_player = self.possible_agents.index(agent)
         features[FEATURE_ROLE_INFORMER] = float(agent_player == informer_player)
@@ -203,11 +227,12 @@ class CommunicationWrapper(BaseParallelWrapper):
             )
         return features
 
-    def _observe(self, observations, infos):
+    def _observe(self, observations: dict, infos: dict) -> dict:
         result = {}
         for agent, image in observations.items():
             info = infos[agent]
-            if info.get("_hidden_reset") or info.get("reset_info") is not None:
+            reset_info = info.get("reset_info")
+            if info.get("_hidden_reset") or isinstance(reset_info, dict):
                 self._histories[agent] = NotificationHistory()
                 self._clue_first_seen[agent] = -1.0
             for snapshot in info.pop("_notifications", []):
@@ -222,16 +247,15 @@ class CommunicationWrapper(BaseParallelWrapper):
                     re.fullmatch(r"Player[01]: .+", line) is not None
                     for line in new_lines
                 )
-            # This diagnostic is not needed even in training infos.
+            # Strip hidden secret/layout variables from both top-level info and nested reset_info.
             secret = info.pop("USER43", None)
-            if self.observer_info:
-                info["communication_secret"] = float(-1 if secret is None else secret)
-                info["communication_slot0_color"] = float(info.pop("USER48", -1))
-                first = self._first_message[agent]
-                info["communication_first_intended_message"] = float(first[0])
-                info["communication_first_delivered_message"] = float(first[1])
-                info["communication_first_message_seconds"] = first[2]
-                info["communication_messages_delivered"] = float(self._delivered[agent])
+            slot0_color = info.pop("USER48", None)
+            if isinstance(reset_info, dict):
+                for hidden_key in _HIDDEN_INFO_KEYS:
+                    reset_info.pop(hidden_key, None)
+
+            self._observe_extra(agent, info, secret, slot0_color)
+
             info["communication_clue_seen"] = float(self._clue_first_seen[agent] >= 0)
             info["communication_clue_first_seen_seconds"] = self._clue_first_seen[agent]
             info["communication_messages_attempted"] = float(self._attempted[agent])
@@ -254,64 +278,50 @@ class CommunicationWrapper(BaseParallelWrapper):
 
     def reset(self, seed=None, options=None):
         observations, infos = self.env.reset(seed=seed, options=options)
-        self.agents = self.env.agents[:]
-        self._histories = {a: NotificationHistory() for a in self.agents}
-        self._attempted = dict.fromkeys(self.agents, 0)
-        self._sent = dict.fromkeys(self.agents, 0)
-        self._received = dict.fromkeys(self.agents, 0)
-        self._clue_first_seen = dict.fromkeys(self.agents, -1.0)
-        self._symbol_sent = {a: [0] * (len(self.chat_tokens) - 1) for a in self.agents}
-        self._delivered = dict.fromkeys(self.agents, 0)
-        self._first_message = {a: (0, 0, -1.0) for a in self.agents}
-        self._tics = dict.fromkeys(self.agents, 0)
-        self._start_tics = {a: int(infos[a]["step"]) for a in self.agents}
-        self._next_send = dict.fromkeys(self.agents, 0)
+        self._reset_episode_state(self.env.agents)
+        self._start_tics = {a: int(infos[a]["step"]) for a in self.env.agents}
         return self._observe(observations, infos), infos
 
-    def delivered_message(self, message):
-        """Map an accepted token index to the index the engine will say."""
-        if self.delivery == "natural":
-            return message
-        if self.delivery == "silence":
-            return 0
-        symbols = len(self.chat_tokens) - 1
-        if self.delivery == "swap":
-            return symbols + 1 - message
-        return int(self._delivery_rng.integers(1, symbols + 1))
+    def _decode_action(self, agent: str, action) -> tuple[int, int]:
+        raw = np.asarray(action).reshape(-1)
+        if raw.size != 2:
+            raise ValueError(f"Invalid communication action for {agent}: {action}")
+        if raw.dtype.kind == "b":
+            raise ValueError(f"Invalid communication action for {agent}: {action}")
+        if raw.dtype.kind == "f":
+            if not np.all(np.isfinite(raw)) or not np.all(np.floor(raw) == raw):
+                raise ValueError(f"Invalid communication action for {agent}: {action}")
+        elif raw.dtype.kind not in ("i", "u"):
+            raise ValueError(f"Invalid communication action for {agent}: {action}")
+        ints = raw.astype(np.int64, copy=False)
+        if not self._action_space.contains(ints):
+            raise ValueError(f"Invalid communication action for {agent}: {action}")
+        return int(ints[0]), int(ints[1])
 
     def step(self, actions):
-        if not self.agents:
+        active_agents = list(self.agents)
+        if not active_agents:
             return {}, {}, {}, {}, {}
-        if set(actions) != set(self.agents):
+        if set(actions) != set(active_agents):
             raise ValueError("Actions must contain exactly the active agents")
-        decoded = {}
-        for agent, action in actions.items():
-            raw = np.asarray(action).reshape(-1)
-            if raw.size != 2 or not self._action_space.contains(
-                raw.astype(np.int64, copy=False)
-            ):
-                raise ValueError(f"Invalid communication action for {agent}: {action}")
-            decoded[agent] = (int(raw[0]), int(raw[1]))
+        decoded = {
+            agent: self._decode_action(agent, action)
+            for agent, action in actions.items()
+        }
         motor = {}
         for agent, (movement, message) in decoded.items():
             motor[agent] = self.motor_actions[movement]
             self._attempted[agent] += int(message != 0)
             if message and self._send_available(agent):
-                delivered = self.delivered_message(message)
+                delivered = self._deliver_message(agent, message)
                 if delivered:
                     self.env.send_game_command(
                         f"say {self.chat_tokens[delivered]}",
                         self.possible_agents.index(agent),
                     )
-                    self._delivered[agent] += 1
-                if self._first_message[agent][0] == 0:
-                    seconds = max(0, self._tics[agent] - self._start_tics[agent]) / 35
-                    self._first_message[agent] = (message, delivered, seconds)
                 self._sent[agent] += 1
                 self._symbol_sent[agent][message - 1] += 1
                 self._next_send[agent] = self._tics[agent] + self.chat_cooldown_tics
         obs, rewards, terminated, truncated, infos = self.env.step(motor)
         obs = self._observe(obs, infos)
-        if all(terminated[a] or truncated[a] for a in self.agents):
-            self.agents = []
         return obs, rewards, terminated, truncated, infos

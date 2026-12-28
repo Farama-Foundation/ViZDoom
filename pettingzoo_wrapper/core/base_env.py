@@ -1,6 +1,4 @@
-"""
-Shared base class and DoomGame configuration helper for ViZDoom PettingZoo envs.
-"""
+"""Shared base class and DoomGame configuration helper for ViZDoom PettingZoo envs."""
 
 from __future__ import annotations
 
@@ -16,27 +14,30 @@ from gymnasium import spaces
 from pettingzoo import ParallelEnv
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.audio_observations import (
-    AUDIO_BUFFER_TICS,
-    uses_audio_observations,
-)
-from vizdoom.pettingzoo_wrapper.utils import (
+from vizdoom.pettingzoo_wrapper.core.utils import (
     Observation,
     concatenate_observations,
     discover_buttons,
+    discover_config,
     get_screen_resolution,
     parse_hw,
 )
+from vizdoom.pettingzoo_wrapper.modalities.audio import (
+    AUDIO_BUFFER_TICS,
+    uses_audio_observations,
+)
 
 
-# Policy-facing limit for raw delta actions.  The value is expressed in the
-# native ViZDoom units (degrees for view-angle deltas); the value itself is
-# passed through to ViZDoom without quantisation.
+# Policy-facing limit for raw delta actions (native ViZDoom view-angle degrees).
 RAW_DELTA_ACTION_LIMIT = 180.0
 
-# Respawn delay in seconds (viz_respawn_delay is scaled by ticrate)
-# Export so bot eval can use the same (in BotEvalConfig.respawn_delay)
-TRAINING_RESPAWN_DELAY = 2
+# Default multiplayer respawn delay in seconds (viz_respawn_delay is scaled by ticrate).
+DEFAULT_RESPAWN_DELAY = 2
+
+# Synchronized ACS setup tics run immediately after new_episode().
+RESET_SETTLE_TICS = 35
+
+_VALID_RENDER_MODES = (None, "human", "rgb_array")
 
 
 def encode_env_action(
@@ -44,21 +45,35 @@ def encode_env_action(
     available_buttons: tuple[vzd.Button, ...] | list[vzd.Button],
     continuous: bool = False,
 ) -> list[float]:
+    """Convert a PettingZoo agent action into a ViZDoom per-button float list.
+
+    For binary-only scenarios with ``continuous=False``, accepts a discrete bitmask
+    integer in ``[0, 2**len(available_buttons))``. Otherwise accepts a per-button
+    vector (binary buttons thresholded at ``0.5``, delta buttons passed through).
     """
-    Discretize actions for those with buttons, otherwise the action distribution becomes weird.
-    continuous=True keeps the raw per-button vector even without delta buttons.
-    """
-    raw = np.asarray(agent_action, dtype=np.float32).reshape(-1)
     if not continuous and not any(
         vzd.is_delta_button(button) for button in available_buttons
     ):
-        if raw.size != 1:
-            raise ValueError(f"expected one discrete action, got {raw.size} values")
-        action = int(raw.item())
+        raw_arr = np.asarray(agent_action).reshape(-1)
+        if raw_arr.size != 1:
+            raise ValueError(f"expected one discrete action, got {raw_arr.size} values")
+        scalar = raw_arr[0].item()
+        if isinstance(scalar, bool):
+            raise ValueError("discrete action must be an integer, not bool")
+        if isinstance(scalar, (int, np.integer)):
+            action = int(scalar)
+        elif isinstance(scalar, (float, np.floating)):
+            if not math.isfinite(float(scalar)) or not float(scalar).is_integer():
+                raise ValueError(f"discrete action must be an integer, got {scalar!r}")
+            action = int(scalar)
+        else:
+            raise ValueError(f"invalid discrete action: {agent_action!r}")
         action_count = 1 << len(available_buttons)
-        if action != raw.item() or not 0 <= action < action_count:
+        if not 0 <= action < action_count:
             raise ValueError(f"discrete action must be in [0, {action_count})")
         return [float((action >> index) & 1) for index in range(len(available_buttons))]
+
+    raw = np.asarray(agent_action, dtype=np.float32).reshape(-1)
     if raw.size != len(available_buttons):
         raise ValueError(
             f"expected {len(available_buttons)} raw button values, got {raw.size}"
@@ -90,27 +105,41 @@ def configure_doom_game(
     agent_idx: int,
     available_buttons: Sequence[vzd.Button] | None = None,
     privileged_info: bool = False,
+    audio_observations: bool | None = None,
+    player_colorsets: Sequence[int] | None = None,
+    respawn_delay: int = DEFAULT_RESPAWN_DELAY,
+    extra_game_variables: Sequence[vzd.GameVariable] | None = None,
 ) -> vzd.DoomGame:
-    """
-    Create and configure a DoomGame instance without calling game.init().
-    Each worker is responsible for calling game.init() so it can add its own
-    error handling and IPC-specific logic around the blocking network call.
-    """
+    """Create and configure a ``DoomGame`` instance without calling ``game.init()``."""
     game = vzd.DoomGame()
     game.load_config(config_path)
-    if uses_audio_observations(config_path):
+
+    use_audio = (
+        uses_audio_observations(config_path)
+        if audio_observations is None
+        else bool(audio_observations)
+    )
+    if use_audio:
         game.set_audio_buffer_enabled(True)
         game.set_audio_sampling_rate(vzd.SamplingRate.SR_22050)
         game.set_audio_buffer_size(AUDIO_BUFFER_TICS)
-        game.set_screen_format(vzd.ScreenFormat.CRCGCB)
+    elif audio_observations is False:
+        game.set_audio_buffer_enabled(False)
+
+    # Worker frame reader expects planar (C, H, W) buffers.
+    game.set_screen_format(vzd.ScreenFormat.CRCGCB)
+
     if available_buttons is not None:
         game.set_available_buttons(list(available_buttons))
+    if extra_game_variables:
+        for variable in extra_game_variables:
+            game.add_available_game_variable(variable)
+
     game.set_window_visible(False)
     game.set_screen_resolution(get_screen_resolution(resolution))
     game.set_ticrate(ticrate)
     game.set_mode(vzd.Mode.ASYNC_PLAYER if async_mode else vzd.Mode.PLAYER)
     if privileged_info:
-        # Ground-truth object list. Meant for the oracle agent. Turn off to avoid cheating
         game.set_objects_info_enabled(True)
     if timeout is not None:
         game.set_episode_timeout(timeout)
@@ -120,29 +149,38 @@ def configure_doom_game(
         game.add_game_args(
             f"-host {num_agents} -port {port} -netmode {netmode} "
             "+timelimit 0 +sv_noautoaim 1 +sv_nocrouch 1 +sv_nofreelook 1 "
-            f"+sv_forcerespawn 1 +viz_respawn_delay {TRAINING_RESPAWN_DELAY} "
+            f"+sv_forcerespawn 1 +viz_respawn_delay {int(respawn_delay)} "
             "+viz_connect_timeout 60"
         )
     else:
         game.add_game_args(
             f"-join {host_address}:{port} -netmode {netmode} +viz_connect_timeout 60"
         )
-    colorset = agent_idx
-    if Path(config_path).stem.lower() in {"simple_tag", "simple_tag_audio"}:
-        # WAD roles use Player{idx}: 0-2 (hunters) are red, 3 (prey) is green.
-        colorset = 0 if agent_idx == 3 else 3
+
+    if player_colorsets is not None:
+        if len(player_colorsets) != num_agents:
+            raise ValueError(
+                f"player_colorsets length ({len(player_colorsets)}) must match num_agents ({num_agents})"
+            )
+        colorset = int(player_colorsets[agent_idx])
+    else:
+        colorset = agent_idx
     game.add_game_args(f"+name Player{agent_idx} +colorset {colorset}")
     return game
 
 
 class VizdoomParallelEnvBase(ParallelEnv):
-    """
-    Abstract base for multi-agent ViZDoom PettingZoo environments.
+    """Abstract base for multi-agent ViZDoom PettingZoo environments.
 
-    Handles everything that does not depend on the IPC mechanism:
-    spaces, action encoding/decoding, and rendering. Subclasses implement
-    reset(), step(), and close() with their chosen transport.
+    Handles spaces, action encoding, frame stacking, global state, and rendering.
+    Subclasses implement ``reset()``, ``step()``, and ``close()``.
     """
+
+    metadata = {
+        "render_modes": ["human", "rgb_array"],
+        "name": "vizdoom_v0",
+        "is_parallelizable": True,
+    }
 
     def __init__(
         self,
@@ -151,7 +189,7 @@ class VizdoomParallelEnvBase(ParallelEnv):
         num_agents: int = 2,
         resolution: str = "160X120",
         timeout: int | None = None,
-        skip_frames: int | None = 1,
+        skip_frames: int = 1,
         frame_stack: int = 1,
         async_mode: bool = False,
         host_address: str = "127.0.0.1",
@@ -162,14 +200,41 @@ class VizdoomParallelEnvBase(ParallelEnv):
         seed: int | None = None,
         verbose: bool = False,
         daemon: bool = True,
-        audio_diagnostics: bool = False,
         available_buttons: Sequence[vzd.Button] | None = None,
         privileged_info: bool = False,
         continuous_actions: bool = False,
+        audio_observations: bool | None = None,
+        player_colorsets: Sequence[int] | None = None,
+        respawn_delay: int = DEFAULT_RESPAWN_DELAY,
+        extra_game_variables: Sequence[vzd.GameVariable] | None = None,
     ) -> None:
-        assert num_agents >= 1
+        if isinstance(num_agents, bool) or int(num_agents) < 1:
+            raise ValueError(f"num_agents must be >= 1, got {num_agents!r}")
+        if skip_frames is None or isinstance(skip_frames, bool) or int(skip_frames) < 1:
+            raise ValueError(
+                f"skip_frames must be an integer >= 1, got {skip_frames!r}"
+            )
+        if isinstance(frame_stack, bool) or int(frame_stack) < 1:
+            raise ValueError(
+                f"frame_stack must be an integer >= 1, got {frame_stack!r}"
+            )
+        if render_mode not in _VALID_RENDER_MODES:
+            raise ValueError(
+                f"render_mode must be one of {_VALID_RENDER_MODES}, got {render_mode!r}"
+            )
+        if timeout is not None:
+            if isinstance(timeout, bool) or int(timeout) <= RESET_SETTLE_TICS:
+                raise ValueError(
+                    f"timeout must be > {RESET_SETTLE_TICS} tics (reset settling window), "
+                    f"got {timeout!r}"
+                )
+        if player_colorsets is not None and len(player_colorsets) != int(num_agents):
+            raise ValueError(
+                f"player_colorsets length ({len(player_colorsets)}) must match num_agents ({num_agents})"
+            )
+
         self.config_file = config_file
-        self._num_agents = num_agents
+        self._num_agents = int(num_agents)
         self.host_address = host_address
         self.port = int(port)
         self.resolution = resolution
@@ -177,26 +242,54 @@ class VizdoomParallelEnvBase(ParallelEnv):
         self.async_mode = bool(async_mode)
         self.ticrate = int(ticrate)
         self._timeout = int(timeout) if timeout is not None else None
-        self._skip_frames = skip_frames
+        self._skip_frames = int(skip_frames)
         self.frame_stack = int(frame_stack)
         self.render_mode = render_mode
         self._ext_seed = seed
-        self.verbose = verbose
-        self.daemon = daemon
-        self.audio_diagnostics = bool(audio_diagnostics)
+        self.verbose = bool(verbose)
+        self.daemon = bool(daemon)
         self.privileged_info = bool(privileged_info)
         self.continuous_actions = bool(continuous_actions)
+        self.player_colorsets = (
+            None
+            if player_colorsets is None
+            else tuple(int(c) for c in player_colorsets)
+        )
+        self.respawn_delay = int(respawn_delay)
+        self.extra_game_variables = (
+            tuple(extra_game_variables) if extra_game_variables else ()
+        )
 
         self.possible_agents: list[str] = [
             f"agent_{i}" for i in range(self._num_agents)
         ]
         self.agents: list[str] = self.possible_agents[:]
 
-        self.available_buttons = (
-            discover_buttons(config_file)
-            if available_buttons is None
-            else tuple(available_buttons)
-        )
+        if (
+            available_buttons is None
+            and audio_observations is None
+            and Path(config_file).is_file()
+        ):
+            probe = discover_config(config_file)
+            resolved_buttons = probe.available_buttons
+            resolved_audio = probe.audio_buffer_enabled
+        else:
+            resolved_buttons = (
+                discover_buttons(config_file)
+                if available_buttons is None
+                else tuple(available_buttons)
+            )
+            resolved_audio = (
+                uses_audio_observations(config_file)
+                if audio_observations is None
+                else bool(audio_observations)
+            )
+
+        if len(set(resolved_buttons)) != len(resolved_buttons):
+            raise ValueError("available_buttons must not contain duplicate buttons")
+        self.available_buttons = resolved_buttons
+        self._audio_observations = resolved_audio
+
         self._delta_indices = [
             i
             for i, button in enumerate(self.available_buttons)
@@ -210,7 +303,6 @@ class VizdoomParallelEnvBase(ParallelEnv):
         self._delta_count = len(self._delta_indices)
         self._binary_count = len(self._binary_indices)
         self._act_len = self._delta_count + self._binary_count
-        # continuous_actions opts binary-only scenarios into the per-button Box
         self._action_space = (
             self._continuous_space()
             if self._delta_count or self.continuous_actions
@@ -218,10 +310,9 @@ class VizdoomParallelEnvBase(ParallelEnv):
         )
 
         w, h = parse_hw(resolution)
-        self._audio_observations = uses_audio_observations(config_file)
         self._raw_obs_shape = (h, w, 3)
         self._obs_shape = (h, w, 3 * self.frame_stack)
-        self._observation_space = spaces.Box(
+        self._observation_space: spaces.Space = spaces.Box(
             0, 255, shape=self._obs_shape, dtype=np.uint8
         )
         if self._audio_observations:
@@ -254,32 +345,31 @@ class VizdoomParallelEnvBase(ParallelEnv):
 
     @property
     def state_space(self) -> spaces.Space:
+        capacity = len(self.possible_agents)
         if self._audio_observations:
+            assert isinstance(self._observation_space, spaces.Dict)
             fields = {}
             for key, space in self._observation_space.spaces.items():
                 assert space.shape is not None
                 fields[key] = spaces.Box(
                     0,
                     255,
-                    shape=(*space.shape[:2], space.shape[2] * self.num_agents),
+                    shape=(*space.shape[:2], space.shape[2] * capacity),
                     dtype=np.uint8,
                 )
             return spaces.Dict(fields)
         return spaces.Box(
             0,
             255,
-            shape=(*self._obs_shape[:2], self._obs_shape[2] * self.num_agents),
+            shape=(*self._obs_shape[:2], self._obs_shape[2] * capacity),
             dtype=np.uint8,
         )
-
-    @property
-    def num_agents(self) -> int:
-        return self._num_agents
 
     def state_observation(self, agent: str) -> Observation:
         obs = self._last_frames.get(agent)
         if obs is None:
             if self._audio_observations:
+                assert isinstance(self._observation_space, spaces.Dict)
                 return {
                     key: np.zeros(space.shape, dtype=np.uint8)
                     for key, space in self._observation_space.spaces.items()
@@ -295,7 +385,7 @@ class VizdoomParallelEnvBase(ParallelEnv):
     # ------------- action encoding -------------
 
     def _noop_action(self):
-        """Build a valid 'do nothing' action matching self._action_space."""
+        """Build a valid 'do nothing' action matching ``self._action_space``."""
         if isinstance(self._action_space, spaces.Discrete):
             return 0
         return np.zeros((self._act_len,), dtype=np.float32)
@@ -324,7 +414,7 @@ class VizdoomParallelEnvBase(ParallelEnv):
     # ------------------- rendering -------------------
 
     def rgb_observation(self, observation: Observation) -> np.ndarray:
-        """Extract newest RGB for rendering/video"""
+        """Extract newest RGB frame for rendering."""
         if isinstance(observation, dict):
             observation = observation["observation"]
         start = observation.shape[-1] - self._raw_obs_shape[-1]
@@ -333,9 +423,10 @@ class VizdoomParallelEnvBase(ParallelEnv):
     def render(self) -> np.ndarray | None:
         if self.render_mode is None or not self._last_frames:
             return None
+        agents_to_render = self.agents or self.possible_agents
         frames = [
             self.rgb_observation(self._last_frames[a])
-            for a in self.agents
+            for a in agents_to_render
             if a in self._last_frames
         ]
         if not frames:

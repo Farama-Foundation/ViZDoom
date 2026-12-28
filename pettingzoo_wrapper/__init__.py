@@ -1,109 +1,162 @@
-# public factory
-import os
-from collections.abc import Sequence
+"""Public PettingZoo ParallelEnv factory and exports for ViZDoom."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Optional
+from typing import Any
+
+from pettingzoo import ParallelEnv
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.base_pettingzoo_env import VizdoomParallelEnv
-from vizdoom.pettingzoo_wrapper.communication import CommunicationWrapper
-from vizdoom.pettingzoo_wrapper.info_wrappers import InternalInfoFilter
-from vizdoom.pettingzoo_wrapper.reward_wrappers import (
-    CommunicationRewardWrapper,
-    DeathmatchRewardWrapper,
-    HealthGatheringRewardWrapper,
-    HideAndSeekRewardWrapper,
-    PitfallRewardWrapper,
-    RemedyRushRewardWrapper,
-    SharedRewardWrapper,
-    SimpleTagRewardWrapper,
-)
-from vizdoom.pettingzoo_wrapper.vector_obs import (
+from vizdoom.pettingzoo_wrapper.core.base_env import DEFAULT_RESPAWN_DELAY
+from vizdoom.pettingzoo_wrapper.core.parallel_env import VizdoomParallelEnv
+from vizdoom.pettingzoo_wrapper.modalities.vector import (
     SCENARIO_VECTOR_OBS,
+    VectorObsSpec,
     VectorStateObservationWrapper,
 )
+from vizdoom.pettingzoo_wrapper.scenarios import (
+    COMMUNICATION_SCENARIOS,
+    NO_CHAT_SCENARIOS,
+    SCENARIOS,
+    ScenarioSpec,
+    list_scenarios,
+)
+from vizdoom.pettingzoo_wrapper.wrappers.common import (
+    InternalInfoFilter,
+    SharedRewardWrapper,
+)
 
 
-# from vizdoom.pettingzoo_wrapper.video_recorder import VideoLoggerParallelWrapper
-
-
-# where the scenario .cfg files live
-_SCENARIO_DIR = os.path.join(Path(__file__).parent.parent, "scenarios")
-
-# Only one agent moved and chat enabled
-COMMUNICATION_SCENARIOS = ("simple_communication", "simple_no_communication")
-# Both agents move and chat channel disabled
-NO_CHAT_SCENARIOS = ("simple_no_communication",)
-
-# scenario-specific wrappers
-# COMMUNICATION_SCENARIOS are built separately in make(), so they are configured separately below
-_WRAPPERS = {
-    "simple_tag": SimpleTagRewardWrapper,
-    "simple_tag_audio": SimpleTagRewardWrapper,
-    "multi_duel": DeathmatchRewardWrapper,
-    "multi_duel_hide_and_seek": HideAndSeekRewardWrapper,
-    "multi_duel_pistol": DeathmatchRewardWrapper,
-    "multi_duel_pistol_big": DeathmatchRewardWrapper,
-    "pitfall_multi_agent": PitfallRewardWrapper,
-    "remedy_rush_multi_agent": RemedyRushRewardWrapper,
-    "health_gathering_multi_agent": HealthGatheringRewardWrapper,
-}
+__all__ = [
+    "COMMUNICATION_SCENARIOS",
+    "NO_CHAT_SCENARIOS",
+    "SCENARIOS",
+    "SCENARIO_VECTOR_OBS",
+    "InternalInfoFilter",
+    "ScenarioSpec",
+    "SharedRewardWrapper",
+    "VectorObsSpec",
+    "VectorStateObservationWrapper",
+    "VizdoomParallelEnv",
+    "list_scenarios",
+    "make",
+]
 
 
 def make(
     *,
-    scenario: str = None,
-    config_file: Optional[str] = None,
-    # env kwargs
+    scenario: str | None = None,
+    config_file: str | None = None,
     num_agents: int = 2,
     resolution: str = "160X120",
-    timeout: Optional[int] = None,
-    barrier_timeout: Optional[float] = None,
-    skip_frames: Optional[int] = 1,
+    timeout: int | None = None,
+    barrier_timeout: float | None = None,
+    skip_frames: int = 1,
     frame_stack: int = 1,
     async_mode: bool = False,
     host_address: str = "127.0.0.1",
     port: int = 5029,
     slot_index: int = 0,
     netmode: int = 0,
-    ticrate: int = 35,
-    render_mode: Optional[str] = None,
-    seed: Optional[int] = None,
-    enable_video: bool = True,
-    record_every: int = 100,  # every N episodes
-    video_fps: int = 35,
+    ticrate: int = vzd.DEFAULT_TICRATE,
+    render_mode: str | None = None,
+    seed: int | None = None,
     verbose: bool = False,
     daemon: bool = True,
-    available_buttons: Optional[Sequence[vzd.Button]] = None,
-    communication: bool = True,
-    reward_kwargs: Optional[dict] = None,
-    chat_tokens: Optional[Sequence[str]] = None,
-    chat_cooldown_tics: int = 35,
-    delivery: str = "natural",
-    delivery_seed: Optional[int] = None,
-    observer_info: bool = False,
-    vector_obs: bool = False,
+    available_buttons: Sequence[vzd.Button] | None = None,
     privileged_info: bool = False,
+    continuous_actions: bool = False,
+    audio_observations: bool | None = None,
+    player_colorsets: Sequence[int] | None = None,
+    respawn_delay: int = DEFAULT_RESPAWN_DELAY,
+    extra_game_variables: Sequence[vzd.GameVariable] | None = None,
+    apply_scenario_wrapper: bool = True,
+    wrapper_kwargs: dict[str, Any] | None = None,
+    wrappers: Sequence[Callable[[ParallelEnv], ParallelEnv]] | None = None,
     reward_mode: str = "individual",
     shared_reward_agg: str = "sum",
-    continuous_actions: bool = False,
-):
-    scenario = scenario.lower() if scenario is not None else None
-    cfg = config_file if config_file is not None else f"{_SCENARIO_DIR}/{scenario}.cfg"
+    vector_obs: bool | VectorObsSpec = False,
+) -> ParallelEnv:
+    """Create a ViZDoom PettingZoo ``ParallelEnv``.
 
-    if scenario is None and config_file is not None:
-        if Path(config_file).stem.lower() in COMMUNICATION_SCENARIOS:
-            scenario = Path(config_file).stem.lower()
-    if scenario in COMMUNICATION_SCENARIOS:
-        if num_agents != 2:
-            raise ValueError(f"{scenario} requires exactly two agents")
-        if async_mode:
-            raise ValueError(f"{scenario} requires synchronous play")
-    if scenario in NO_CHAT_SCENARIOS:
-        communication = False
+    Supports three explicit modes:
+      1. ``scenario="<name>"`` — uses a built-in recipe from ``SCENARIOS``.
+      2. ``config_file="/path/to/custom.cfg"`` — creates a raw custom multiplayer env.
+      3. Both ``scenario`` and ``config_file`` — uses the scenario's recipe with a custom ``.cfg``.
 
-    env = VizdoomParallelEnv(
-        config_file=cfg,
+    Wrapper order:
+      1. ``VizdoomParallelEnv``
+      2. Built-in scenario wrapper (if ``apply_scenario_wrapper=True``)
+      3. User ``wrappers`` (in given order)
+      4. ``SharedRewardWrapper`` (if ``reward_mode == "shared"``)
+      5. ``VectorStateObservationWrapper`` (if ``vector_obs`` is enabled)
+      6. ``InternalInfoFilter``
+    """
+    if scenario is None and config_file is None:
+        raise ValueError("Either 'scenario' or 'config_file' must be provided")
+
+    spec: ScenarioSpec | None = None
+    scenario_key: str | None = None
+    if scenario is not None:
+        scenario_key = scenario.lower()
+        spec = SCENARIOS.get(scenario_key)
+        if spec is None:
+            raise ValueError(
+                f"Unknown scenario {scenario!r}. Available scenarios: {list_scenarios()}"
+            )
+        if (
+            spec.required_num_agents is not None
+            and num_agents != spec.required_num_agents
+        ):
+            raise ValueError(
+                f"{scenario_key} requires exactly {spec.required_num_agents} agents, "
+                f"got {num_agents}"
+            )
+        if spec.require_sync and async_mode:
+            raise ValueError(f"{scenario_key} requires synchronous play")
+
+    cfg_path = (
+        Path(config_file)
+        if config_file is not None
+        else (spec.resolve_config_path() if spec is not None else None)
+    )
+    assert cfg_path is not None
+    if not cfg_path.is_file():
+        raise FileNotFoundError(f"Scenario config file not found: {cfg_path}")
+
+    if reward_mode not in ("individual", "shared"):
+        raise ValueError(
+            f"reward_mode must be 'individual' or 'shared', got {reward_mode!r}"
+        )
+
+    if wrapper_kwargs and (
+        not apply_scenario_wrapper or spec is None or spec.wrapper_builder is None
+    ):
+        raise ValueError(
+            "wrapper_kwargs was provided, but no built-in scenario wrapper is being applied"
+        )
+
+    resolved_vector_spec: VectorObsSpec | None = None
+    if isinstance(vector_obs, VectorObsSpec):
+        resolved_vector_spec = vector_obs
+    elif vector_obs:
+        resolved_vector_spec = None if spec is None else spec.vector_obs
+        if resolved_vector_spec is None:
+            raise ValueError(
+                f"vector_obs=True but scenario {scenario_key!r} has no default VectorObsSpec; "
+                "pass an explicit VectorObsSpec instance instead."
+            )
+
+    resolved_colorsets = (
+        player_colorsets
+        if player_colorsets is not None
+        else (None if spec is None else spec.player_colorsets)
+    )
+
+    env: ParallelEnv = VizdoomParallelEnv(
+        config_file=str(cfg_path),
         num_agents=num_agents,
         resolution=resolution,
         timeout=timeout,
@@ -123,47 +176,31 @@ def make(
         available_buttons=available_buttons,
         privileged_info=privileged_info,
         continuous_actions=continuous_actions,
+        audio_observations=audio_observations,
+        player_colorsets=resolved_colorsets,
+        respawn_delay=respawn_delay,
+        extra_game_variables=extra_game_variables,
     )
 
-    # if enable_video:
-    #     env = VideoLoggerParallelWrapper(
-    #         env,
-    #         every_n_episodes=record_every,
-    #         fps=video_fps,
-    #     )
+    try:
+        if (
+            apply_scenario_wrapper
+            and spec is not None
+            and spec.wrapper_builder is not None
+        ):
+            env = spec.wrapper_builder(env, **(wrapper_kwargs or {}))
 
-    if scenario in COMMUNICATION_SCENARIOS:
-        try:
-            env = CommunicationWrapper(
-                env,
-                communication=communication,
-                chat_tokens=chat_tokens,
-                chat_cooldown_tics=chat_cooldown_tics,
-                delivery=delivery,
-                delivery_seed=delivery_seed,
-                observer_info=observer_info,
-            )
-            env = CommunicationRewardWrapper(env, **(reward_kwargs or {}))
-        except Exception:
-            env.close()
-            raise
-    elif scenario in _WRAPPERS:
-        env = _WRAPPERS[scenario](env)
+        if wrappers:
+            for wrapper in wrappers:
+                env = wrapper(env)
 
-    if reward_mode == "shared":
-        env = SharedRewardWrapper(env, agg=shared_reward_agg)
-    elif reward_mode != "individual":
-        raise ValueError(
-            f"reward_mode must be 'individual' or 'shared', got {reward_mode!r}"
-        )
+        if reward_mode == "shared":
+            env = SharedRewardWrapper(env, agg=shared_reward_agg)
 
-    if vector_obs:
-        spec = SCENARIO_VECTOR_OBS.get(scenario)
-        if spec is None:
-            raise ValueError(
-                f"vector_obs=True but '{scenario!r}' has no entry in SCENARIO_VECTOR_OBS."
-            )
-        env = VectorStateObservationWrapper(env, spec)
+        if resolved_vector_spec is not None:
+            env = VectorStateObservationWrapper(env, resolved_vector_spec)
 
-    # filter info key that is not in its spec
-    return InternalInfoFilter(env)
+        return InternalInfoFilter(env)
+    except BaseException:
+        env.close()
+        raise

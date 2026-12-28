@@ -1,20 +1,37 @@
+"""Shared observation, config-probing, and multiplayer port-reservation utilities."""
+
 from __future__ import annotations
 
-import fcntl
 import os
 import random
 import socket
 import tempfile
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import numpy as np
 
 import vizdoom as vzd
-from vizdoom.pettingzoo_wrapper.audio_observations import stereo_spectrogram
+from vizdoom.pettingzoo_wrapper.modalities.audio import stereo_spectrogram
+
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None  # type: ignore[assignment]
 
 
 Observation = np.ndarray | dict[str, np.ndarray]
+
+
+@dataclass(frozen=True)
+class ConfigProbe:
+    """Metadata read from a ViZDoom ``.cfg`` file before engine initialization."""
+
+    available_buttons: tuple[vzd.Button, ...]
+    audio_buffer_enabled: bool
+    episode_timeout: int
 
 
 def concatenate_observations(observations: list[Observation]) -> Observation:
@@ -27,22 +44,33 @@ def concatenate_observations(observations: list[Observation]) -> Observation:
 
 
 def parse_hw(res: str) -> tuple[int, int]:
-    w, h = res.lower().split("x")
-    return int(w), int(h)
+    if not isinstance(res, str):
+        raise ValueError(f"Invalid resolution: {res!r}")
+    parts = res.lower().split("x")
+    if len(parts) != 2:
+        raise ValueError(f"Invalid resolution: {res!r} (expected '<width>X<height>')")
+    try:
+        w, h = int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise ValueError(f"Invalid resolution: {res!r}") from exc
+    if w <= 0 or h <= 0:
+        raise ValueError(f"Resolution dimensions must be positive, got {res!r}")
+    return w, h
 
 
 def get_screen_resolution(resolution: str) -> vzd.ScreenResolution:
+    w, h = parse_hw(resolution)
+    normalized = f"{w}X{h}"
     try:
-        return getattr(vzd.ScreenResolution, f"RES_{resolution}")
-    except AttributeError as e:
-        raise ValueError(f"Invalid resolution: {resolution}. Error: {e}")
+        return getattr(vzd.ScreenResolution, f"RES_{normalized}")
+    except AttributeError as exc:
+        raise ValueError(f"Invalid resolution: {resolution}. Error: {exc}") from exc
 
 
 def get_live_game_vars(game, available_game_vars) -> dict[str, float]:
-    """
-    Return game variables read straight from the engine, as flat scalars.
-    Prefer this over `get_flat_game_vars` as `get_state()` returns None
-    once the episode is finished, which drops all variable from terminal step info.
+    """Return game variables read straight from the engine as flat scalars.
+
+    Works on terminal steps where ``game.get_state()`` returns ``None``.
     """
     return {
         variable.name: float(game.get_game_variable(variable))
@@ -50,18 +78,8 @@ def get_live_game_vars(game, available_game_vars) -> dict[str, float]:
     }
 
 
-# Changing the medikit health 25 --> 50 required defining a new actor ("MKit")
-HEALTH_ITEM_NAMES = ("Mkit", "Medikit", "Stimpack", "HealthBonus")
-
-
 def get_privileged_state(game) -> dict:
-    """
-    Ground truth straight from the engine, for rule-based/oracle agents.
-
-    Contains the agent's own pose and every object on the map (items and
-    players) whether or not it is on screen. Only collected when the env
-    is built with `privileged_info=True`. Not part of a normal training run.
-    """
+    """Ground-truth pose and object list from the engine (only when ``privileged_info=True``)."""
     state = game.get_state()
     objects = []
     if state is not None and state.objects is not None:
@@ -84,33 +102,16 @@ def get_privileged_state(game) -> dict:
     }
 
 
-def get_flat_game_vars(state, available_game_vars) -> dict[str, float]:
-    """Return game variables as flat scalars suitable for info (no nested dict).
-    Returns {} on finished episode (see get_live_game_vars).
-    """
-    if state is None or state.game_variables is None:
-        return {}
-    game_variables = state.game_variables
-    out: dict[str, float] = {}
-    n = min(len(available_game_vars), len(game_variables))
-    for i in range(n):
-        name = available_game_vars[i].name
-        val = game_variables[i]
-        out[name] = float(val)
-    return out
-
-
 def read_frame(state, resolution) -> np.ndarray:
     if state is not None and state.screen_buffer is not None:
-        sb = state.screen_buffer  # (C,H,W) or (H,W)
+        sb = state.screen_buffer  # planar (C, H, W) from CRCGCB, or (H, W)
         return np.transpose(sb, (1, 2, 0)) if sb.ndim == 3 else sb[..., None]
-    # fallback to zeros if no frame
-    h, w = parse_hw(resolution)[1], parse_hw(resolution)[0]
+    w, h = parse_hw(resolution)
     return np.zeros((h, w, 3), dtype=np.uint8)
 
 
 def read_observation(state, resolution, *, audio: bool = False) -> Observation:
-    """Assemble one policy frame, read_frame is helper for RGB. This returns RGB, or separate RGB and stereo STFT policy frames."""
+    """Return an RGB frame, or ``{"observation": rgb, "audio": stereo_stft}``."""
     rgb = read_frame(state, resolution)
     if not audio:
         return rgb
@@ -120,92 +121,23 @@ def read_observation(state, resolution, *, audio: bool = False) -> Observation:
     return {"observation": rgb, "audio": planes}
 
 
-def discover_buttons(config_path: str) -> tuple[vzd.Button, ...]:
+def discover_config(config_path: str) -> ConfigProbe:
+    """Inspect a ViZDoom ``.cfg`` file via ``DoomGame.load_config`` without initializing."""
     game = vzd.DoomGame()
-    game.load_config(config_path)
-    game.set_window_visible(False)
-    buttons = tuple(game.get_available_buttons())
-    game.close()
-    return buttons
+    try:
+        game.load_config(config_path)
+        game.set_window_visible(False)
+        return ConfigProbe(
+            available_buttons=tuple(game.get_available_buttons()),
+            audio_buffer_enabled=bool(game.is_audio_buffer_enabled()),
+            episode_timeout=int(game.get_episode_timeout()),
+        )
+    finally:
+        game.close()
 
 
-def wait_for_child_init(idx: int, pipe, timeout_sec: float = 90.0):
-    start_time = time.time()
-    status_msgs = []
-    last_msg_time_start = start_time
-
-    while True:
-        elapsed = time.time() - start_time
-        last_msg_time_end = time.time() - last_msg_time_start
-
-        # Warn if no progress
-        if elapsed > timeout_sec:
-            raise TimeoutError(
-                f"Agent {idx} init timeout after {timeout_sec}s"
-                f"Status msg: {status_msgs}"
-                f"Last message {last_msg_time_end:.1f}s ago"
-            )
-
-        # Log progress
-        if elapsed > 30 and elapsed % 10 < 1.1:
-            print(f"Agent {idx} still initializing. {elapsed:.0f}s elapsed so far)")
-
-        # Avoid recv() block, let data arrive, wait up to 1s for data
-        if pipe.poll(timeout=1.0):
-            try:
-                msg = pipe.recv()
-                status_msgs.append(msg)
-                last_msg_time_start = time.time()
-
-                if msg.get("status") == "ready":
-                    return True
-                elif msg.get("status") == "init_failed":
-                    raise RuntimeError(
-                        f"Agent {idx} init failed: {msg.get('error', 'unknown')}"
-                    )
-            except (EOFError, BrokenPipeError) as e:
-                # Child process died
-                raise RuntimeError(
-                    f"Agent {idx} process died init. Status msg: {status_msgs}"
-                ) from e
-            except Exception as e:
-                raise RuntimeError(f"error from {idx}: {e}")
-
-
-def sync_agent_init(pipes_parent, procs):
-    for i, pipe in enumerate(pipes_parent):
-        try:
-            # Host first and then wait for all children sequentially
-            role = "host" if i == 0 else f"peer {i}"
-            print(f"Waiting for agent {i} ({role}) to init")
-            wait_for_child_init(
-                i, pipe, timeout_sec=90.0
-            )  # 90s = 45s connection timeout + 30s buffer + max 15s init
-            print(f"Agent {i} ({role}) ready")
-        except Exception as e:
-            print(f"Agent {i} init failed: {e}")
-            # Cleanup due to failed init
-            for j, p in enumerate(procs):
-                if p.is_alive():
-                    try:
-                        p.terminate()
-                    except Exception:
-                        pass
-
-            time.sleep(0.5)  # Wait for termination
-
-            for j, p in enumerate(procs):
-                if p.is_alive():
-                    try:
-                        p.kill()
-                    except Exception:
-                        pass
-                try:
-                    p.join(timeout=1.0)
-                except Exception:
-                    pass
-
-            raise RuntimeError(".") from e
+def discover_buttons(config_path: str) -> tuple[vzd.Button, ...]:
+    return discover_config(config_path).available_buttons
 
 
 def is_udp_port_available(host_address: str, port: int) -> bool:
@@ -225,6 +157,13 @@ def _port_lock_path(port: int) -> str:
 
 def _init_lock_path(slot: int) -> str:
     return os.path.join(tempfile.gettempdir(), f"vizdoom_multi_init_{slot}.lock")
+
+
+def _require_fcntl() -> None:
+    if fcntl is None:
+        raise RuntimeError(
+            "ViZDoom PettingZoo multiplayer locking requires a POSIX platform with fcntl."
+        )
 
 
 _MIN_UDP_PORT = 1024
@@ -247,6 +186,8 @@ def reserve_udp_port(
     increment: int = 1,
     floor_port: int | None = None,
 ):
+    _require_fcntl()
+    assert fcntl is not None
     increment = max(1, int(increment))
     floor = _MIN_UDP_PORT if floor_port is None else max(_MIN_UDP_PORT, int(floor_port))
     span = _MAX_UDP_PORT - floor + 1
@@ -287,6 +228,8 @@ def reserve_init_slot(max_parallel: int = 20, timeout_sec: float = 10.0):
         yield None
         return
 
+    _require_fcntl()
+    assert fcntl is not None
     deadline = time.time() + timeout_sec
     slot_indices = list(range(int(max_parallel)))
     random.shuffle(slot_indices)
