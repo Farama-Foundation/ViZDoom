@@ -12,9 +12,9 @@ jobs:
     env:
       SPHINX_GITHUB_CHANGELOG_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-python@v7
         with:
             python-version: '3.13'
 
@@ -47,14 +47,14 @@ jobs:
         run: rm -r _build/.doctrees
 
       - name: Upload to GitHub Pages
-        uses: JamesIves/github-pages-deploy-action@v4.9.0
+        uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: _build
           target-folder: ${{github.ref_name}}
           clean: false
 
       - name: Upload to GitHub Pages
-        uses: JamesIves/github-pages-deploy-action@v4.9.0
+        uses: JamesIves/github-pages-deploy-action@v4
         if: ${{ !contains(github.ref_name, 'a') }}
         with:
           folder: _build

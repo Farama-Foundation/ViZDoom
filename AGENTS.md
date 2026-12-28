@@ -40,7 +40,7 @@
 - Type checking uses pyright with settings in `pyproject.toml`.
 
 ### GitHub Actions
-- Pin external actions in `uses:` to full release tags such as `actions/checkout@v7.0.1`. Avoid commit SHAs, branches, and floating tags such as `@v7`.
+- Use version tags for external actions in `uses:`. Prefer floating tags such as `actions/checkout@v7` or `pypa/cibuildwheel@v4.3`. Use a full release tag when no floating tag is available. Avoid commit SHAs and branches.
 
 
 ## Branch names
