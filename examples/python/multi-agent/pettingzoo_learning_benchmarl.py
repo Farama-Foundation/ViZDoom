@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 
 #####################################################################
-# Multi-agent RL training example using BenchMARL's recommended Hydra
-# workflow with ViZDoom's PettingZoo ParallelEnv wrapper.
+# Multi-agent RL training example using BenchMARL with ViZDoom's PettingZoo ParallelEnv wrapper.
 #
 # Requires:
 #   pip install benchmarl hydra-core pettingzoo
 #
-# Algorithms, models, and experiment settings are composed by Hydra from
-# `benchmarl_config.yaml` and BenchMARL's built-in `pkg://benchmarl.conf`
-# tree (no manual imports of MappoConfig, VdnConfig, QmixConfig, etc.).
+# Algorithms, models, and experiment settings are composed by Hydra from `benchmarl_config.yaml` and BenchMARL's built-in `pkg://benchmarl.conf` tree.
 #
 # Examples:
 #   python examples/python/multi-agent/pettingzoo_learning_benchmarl.py

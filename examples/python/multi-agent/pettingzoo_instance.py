@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 
 #####################################################################
-# Example for running a ViZDoom multi-agent scenario as a PettingZoo
-# ParallelEnv. Pass a multiplayer config file with --config.
+# Example for running a ViZDoom multi-agent scenario as a PettingZoo ParallelEnv. Pass a multiplayer config file with --config.
 #####################################################################
 
 from argparse import ArgumentParser

@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
 
 #####################################################################
-# Minimal pure-PyTorch multi-agent Actor-Critic (PPO) example using
-# ViZDoom's PettingZoo ParallelEnv wrapper.
+# Minimal pure-PyTorch multi-agent Actor-Critic (PPO) example using ViZDoom's PettingZoo ParallelEnv wrapper.
 #
 # Requires:
 #   pip install torch pettingzoo
 #
-# Scoped to single-environment scenarios with homogeneous RGB Box
-# observations and Discrete action spaces (e.g. multi_duel,
-# health_gathering_multi_agent, remedy_rush_multi_agent,
-# pitfall_multi_agent, simple_tag with --num-agents 4, or custom
-# .cfg files). For multi-modal Dict observations (e.g. audio)
-# or continuous/MultiDiscrete actions, swap the CNN encoder or action
-# head below.
+# Scoped to single-environment scenarios with homogeneous RGB Box observations and Discrete action spaces (e.g. multi_duel, health_gathering_multi_agent, remedy_rush_multi_agent, pitfall_multi_agent, simple_tag with --num-agents 4, or custom .cfg files).
+# For multi-modal Dict observations (e.g. audio) or continuous/MultiDiscrete actions, swap the CNN encoder or action head below.
 #####################################################################
 
 from argparse import ArgumentParser
