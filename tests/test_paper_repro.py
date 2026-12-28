@@ -833,12 +833,20 @@ def test_evaluate_simple_tag_audio_load_bundle_with_torchrl_specs(monkeypatch):
         [sys.executable, "-m", "paper_repro.simple_communication_eval", "--help"],
         [
             sys.executable,
-            str(REPO_ROOT / "examples/python/pettingzoo_instance.py"),
+            str(REPO_ROOT / "examples/python/multi-agent/pettingzoo_instance.py"),
             "--help",
         ],
         [
             sys.executable,
-            str(REPO_ROOT / "examples/python/pettingzoo_learning.py"),
+            str(REPO_ROOT / "examples/python/multi-agent/pettingzoo_learning.py"),
+            "--help",
+        ],
+        [
+            sys.executable,
+            str(
+                REPO_ROOT
+                / "examples/python/multi-agent/pettingzoo_learning_benchmarl.py"
+            ),
             "--help",
         ],
     ],
@@ -856,7 +864,7 @@ def test_module_and_example_cli_help_runs_cleanly(cmd):
 
 def test_pytorch_example_compute_gae_stops_bootstrap_at_done(monkeypatch):
     torch = pytest.importorskip("torch")
-    monkeypatch.syspath_prepend(str(REPO_ROOT / "examples/python"))
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "examples/python/multi-agent"))
     import pettingzoo_learning as pz_example
 
     rewards = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
@@ -868,6 +876,268 @@ def test_pytorch_example_compute_gae_stops_bootstrap_at_done(monkeypatch):
     )
     assert torch.allclose(ret[1], rewards[1])
     assert torch.isfinite(adv).all()
+
+
+@pytest.mark.parametrize(
+    "algo_name,expected_cls",
+    [
+        ("ippo", "IppoConfig"),
+        ("mappo", "MappoConfig"),
+        ("vdn", "VdnConfig"),
+        ("qmix", "QmixConfig"),
+        ("masac", "MasacConfig"),
+    ],
+)
+def test_benchmarl_hydra_example_composes_algorithms(
+    monkeypatch, algo_name, expected_cls
+):
+    pytest.importorskip("benchmarl")
+    hydra = pytest.importorskip("hydra")
+    multi_agent_dir = REPO_ROOT / "examples/python/multi-agent"
+    monkeypatch.syspath_prepend(str(multi_agent_dir))
+    import pettingzoo_learning_benchmarl as bm_example
+    from benchmarl.hydra_config import (
+        load_algorithm_config_from_hydra,
+        load_experiment_config_from_hydra,
+        load_model_config_from_hydra,
+    )
+
+    with hydra.initialize_config_dir(
+        version_base=None, config_dir=str(multi_agent_dir)
+    ):
+        cfg = hydra.compose(
+            config_name="benchmarl_config",
+            overrides=[
+                f"algorithm={algo_name}",
+                "task.num_agents=4",
+                "task.frame_stack=4",
+                "task.config_file=custom.cfg",
+            ],
+        )
+
+    algo_cfg = load_algorithm_config_from_hydra(cfg.algorithm)
+    exp_cfg = load_experiment_config_from_hydra(cfg.experiment)
+    model_cfg = load_model_config_from_hydra(cfg.model)
+    critic_cfg = load_model_config_from_hydra(cfg.critic_model)
+
+    assert type(algo_cfg).__name__ == expected_cls
+    assert exp_cfg.prefer_continuous_actions is False
+    assert type(model_cfg).__name__ == "CnnConfig"
+    assert type(critic_cfg).__name__ == "CnnConfig"
+    assert list(model_cfg.cnn_num_cells) == [32, 64, 64]
+    assert cfg.task.num_agents == 4
+    assert cfg.task.frame_stack == 4
+    assert cfg.task.config_file == "custom.cfg"
+    assert cfg.task.resolution == "160X120"
+    assert bm_example.VizdoomTask.PETTINGZOO.associated_class() is (
+        bm_example.VizdoomTaskClass
+    )
+
+
+def test_benchmarl_hydra_example_adapter_gae_seeds_and_cleanup(monkeypatch):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("benchmarl")
+    pytest.importorskip("pettingzoo")
+    torchrl_envs = pytest.importorskip("torchrl.envs")
+    torchrl_value = pytest.importorskip("torchrl.objectives.value.functional")
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "examples/python/multi-agent"))
+    import gymnasium
+    import numpy as np
+    import pettingzoo_learning_benchmarl as bm_example
+    from pettingzoo import ParallelEnv
+    from torchrl.envs.libs.pettingzoo import MarlGroupMapType, PettingZooWrapper
+
+    class _FakeMultiAgentEnv(ParallelEnv):
+        def __init__(self, *, steps, seed=None, fail_on_reset=False):
+            self.possible_agents = ["agent_0", "agent_1"]
+            self.agents = list(self.possible_agents)
+            self.metadata = {}
+            self.init_seed = seed
+            self.reset_seeds: list[int | None] = []
+            self.closed = False
+            self._fail_on_reset = fail_on_reset
+            self._steps = list(steps)
+            self._cursor = 0
+            self._obs_space = gymnasium.spaces.Box(
+                0, 255, shape=(4, 4, 3), dtype=np.uint8
+            )
+            self._act_space = gymnasium.spaces.Discrete(4)
+
+        def observation_space(self, agent):
+            return self._obs_space
+
+        def action_space(self, agent):
+            return self._act_space
+
+        def reset(self, seed=None, options=None):
+            self.reset_seeds.append(seed)
+            if self._fail_on_reset:
+                raise KeyError("FRAGCOUNT")
+            self.agents = list(self.possible_agents)
+            obs = {
+                a: np.full((4, 4, 3), 255, dtype=np.uint8) for a in self.possible_agents
+            }
+            infos = {
+                "agent_0": {
+                    "FRAGCOUNT": 0.0,
+                    "recovery": False,
+                    "notifications": ["hello"],
+                },
+                "agent_1": {
+                    "FRAGCOUNT": 0.0,
+                    "recovery": False,
+                    "reset_info": {"FRAGCOUNT": 0.0},
+                },
+            }
+            return obs, infos
+
+        def step(self, actions):
+            trunc, recovery = self._steps[self._cursor]
+            self._cursor = min(self._cursor + 1, len(self._steps) - 1)
+            obs = {
+                a: (
+                    np.zeros((4, 4, 3), dtype=np.uint8)
+                    if trunc
+                    else np.full((4, 4, 3), 128, dtype=np.uint8)
+                )
+                for a in self.possible_agents
+            }
+            rewards = dict.fromkeys(self.possible_agents, 0.0)
+            terms = dict.fromkeys(self.possible_agents, False)
+            truncs = dict.fromkeys(self.possible_agents, trunc)
+            infos = {
+                a: {
+                    "FRAGCOUNT": 0.0,
+                    "recovery": recovery,
+                    "reset_info": {"FRAGCOUNT": 0.0},
+                    "notifications": [],
+                }
+                for a in self.possible_agents
+            }
+            if trunc:
+                self.agents = []
+            return obs, rewards, terms, truncs, infos
+
+        def close(self):
+            self.closed = True
+
+    # 1. Verify adapter + normalize transform + TorchRL GAE on live, timeout, and recovery
+    raw = _FakeMultiAgentEnv(steps=[(False, False), (True, False), (True, True)])
+    wrapped_pz = bm_example._BenchmarlAdapterWrapper(raw)
+    torchrl_env = PettingZooWrapper(
+        env=wrapped_pz,
+        group_map=MarlGroupMapType.ALL_IN_ONE_GROUP,
+        categorical_actions=True,
+        device="cpu",
+        return_state=False,
+    )
+    transforms = bm_example.VizdoomTaskClass(
+        "pettingzoo", bm_example.VizdoomTaskConfig().__dict__
+    ).get_env_transforms(torchrl_env)
+    env = torchrl_envs.TransformedEnv(torchrl_env, torchrl_envs.Compose(*transforms))
+
+    obs_spec = env.observation_spec["agents", "observation"]
+    assert obs_spec.dtype == torch.float32
+    td_reset = env.reset()
+    assert td_reset["agents", "observation"].dtype == torch.float32
+    assert torch.allclose(
+        td_reset["agents", "observation"],
+        torch.ones_like(td_reset["agents", "observation"]),
+    )
+    assert "reset_info" not in td_reset["agents", "info"].keys()
+    assert "notifications" not in td_reset["agents", "info"].keys()
+
+    expected_targets = [0.99, 0.0, 0.0]  # live cut, timeout truncation, recovery
+    for idx, expected_target in enumerate(expected_targets):
+        td_in = td_reset if idx == 0 else env.reset()
+        td_step = env.rand_step(td_in)
+        next_obs = td_step["next", "agents", "observation"]
+        assert next_obs.dtype == torch.float32
+        assert next_obs.min() >= 0.0 and next_obs.max() <= 1.0
+        done = td_step["next", "agents", "done"].unsqueeze(0)
+        terminated = td_step["next", "agents", "terminated"].unsqueeze(0)
+        reward = td_step["next", "agents", "reward"].unsqueeze(0)
+        sv = torch.zeros_like(reward)
+        next_sv = torch.ones_like(reward)
+        _, value_target = torchrl_value.generalized_advantage_estimate(
+            gamma=0.99,
+            lmbda=0.95,
+            state_value=sv,
+            next_state_value=next_sv,
+            reward=reward,
+            done=done,
+            terminated=terminated,
+            time_dim=0,
+        )
+        assert torch.allclose(
+            value_target, torch.full_like(value_target, expected_target)
+        )
+    env.close()
+
+    # 2. Verify distinct, repeatable per-worker seeds in SerialEnv without outer seed overrides
+    def _collect_serial_seeds(
+        base_seed: int,
+    ) -> tuple[list[int | None], list[list[int | None]]]:
+        created: list[_FakeMultiAgentEnv] = []
+
+        def _fake_make(*, config_file, wrappers=(), seed=None, **kwargs):
+            fake = _FakeMultiAgentEnv(steps=[(False, False)], seed=seed)
+            created.append(fake)
+            env_obj = fake
+            for wrapper in wrappers:
+                env_obj = wrapper(env_obj)
+            return env_obj
+
+        monkeypatch.setattr(bm_example.pettingzoo_wrapper, "make", _fake_make)
+        task = bm_example.VizdoomTask.PETTINGZOO.get_task(
+            bm_example.VizdoomTaskConfig().__dict__
+        )
+        eval_env = task.get_env_fun(1, False, seed=base_seed, device="cpu")()
+        serial_env = torchrl_envs.SerialEnv(
+            2, task.get_env_fun(2, False, seed=base_seed, device="cpu")
+        )
+        try:
+            eval_env.reset()
+            serial_env.reset()
+            return [c.init_seed for c in created], [c.reset_seeds for c in created]
+        finally:
+            eval_env.close()
+            serial_env.close()
+
+    seeds_a, resets_a = _collect_serial_seeds(7)
+    seeds_b, resets_b = _collect_serial_seeds(7)
+    assert seeds_a == seeds_b
+    assert len(seeds_a) == len(set(seeds_a)) >= 3
+    assert seeds_a[0] == 7
+    assert all(all(s is None for s in rs) for rs in resets_a)
+
+    # 3. Verify parallel_collection=true is rejected explicitly
+    hydra = pytest.importorskip("hydra")
+    with hydra.initialize_config_dir(
+        version_base=None, config_dir=str(REPO_ROOT / "examples/python/multi-agent")
+    ):
+        parallel_cfg = hydra.compose(
+            config_name="benchmarl_config",
+            overrides=["experiment.parallel_collection=true"],
+        )
+    with pytest.raises(ValueError, match="serial collection"):
+        bm_example.build_experiment(parallel_cfg)
+
+    # 4. Verify raw_env is closed when PettingZooWrapper initial reset raises
+    failing_created: list[_FakeMultiAgentEnv] = []
+
+    def _fake_failing_make(*, config_file, wrappers=(), seed=None, **kwargs):
+        fake = _FakeMultiAgentEnv(steps=[(False, False)], seed=seed, fail_on_reset=True)
+        failing_created.append(fake)
+        return fake
+
+    monkeypatch.setattr(bm_example.pettingzoo_wrapper, "make", _fake_failing_make)
+    task = bm_example.VizdoomTask.PETTINGZOO.get_task(
+        bm_example.VizdoomTaskConfig().__dict__
+    )
+    with pytest.raises(KeyError, match="FRAGCOUNT"):
+        task.get_env_fun(1, False, seed=0, device="cpu")()
+    assert len(failing_created) == 1 and failing_created[0].closed is True
 
 
 def test_pettingzoo_wrapper_subpackage_layer_boundaries():
@@ -1804,7 +2074,7 @@ def test_ppo_rollout_consumes_frag_deltas_and_ignores_recovery(
 ):
     pytest.importorskip("torch")
     pytest.importorskip("pettingzoo")
-    monkeypatch.syspath_prepend(str(EXAMPLES_DIR))
+    monkeypatch.syspath_prepend(str(EXAMPLES_DIR / "multi-agent"))
     from unittest.mock import Mock
 
     from pettingzoo import ParallelEnv
