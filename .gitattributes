@@ -1,0 +1,2 @@
+# Keep LF on all platforms: ACS sources are embedded byte-for-byte in WADs
+*.acs text eol=lf

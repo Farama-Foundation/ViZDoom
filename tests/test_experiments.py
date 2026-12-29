@@ -338,7 +338,6 @@ def test_evaluator_cli_defaults_and_failure_contracts(monkeypatch):
     monkeypatch.syspath_prepend(str(REPO_ROOT))
     from experiments import duel_validity_eval as duel_eval
     from experiments import evaluate_simple_tag_audio as tag_eval
-    from experiments import simple_communication_eval as comm_eval
 
     duel_args = duel_eval.build_parser().parse_args(["dummy_exp"])
     assert duel_args.episodes == 200
@@ -347,11 +346,6 @@ def test_evaluator_cli_defaults_and_failure_contracts(monkeypatch):
     assert duel_args.modes == ["deterministic"]
     with pytest.raises(SystemExit):
         duel_eval.build_parser().parse_args(["dummy_exp", "--device", "cuda"])
-
-    comm_args = comm_eval.build_parser().parse_args(["exp", "--output-dir", "out"])
-    assert comm_args.episodes == 200
-    assert comm_args.calibration_episodes == 100
-    assert comm_args.modes == ["deterministic"]
 
     good = {
         "completed": 10,
@@ -363,6 +357,19 @@ def test_evaluator_cli_defaults_and_failure_contracts(monkeypatch):
     assert tag_eval.has_eval_failure([{**good, "audio_active_steps": 0}])
     assert tag_eval.has_eval_failure([{**good, "invalid": 1}])
     assert tag_eval.has_eval_failure([{**good, "censored": 1}])
+
+
+def test_communication_evaluator_cli_defaults(monkeypatch):
+    """Communication evaluator CLI defaults match the paper protocol."""
+    pytest.importorskip("torch")
+    pytest.importorskip("torchrl")
+    monkeypatch.syspath_prepend(str(REPO_ROOT))
+    from experiments import simple_communication_eval as comm_eval
+
+    comm_args = comm_eval.build_parser().parse_args(["exp", "--output-dir", "out"])
+    assert comm_args.episodes == 200
+    assert comm_args.calibration_episodes == 100
+    assert comm_args.modes == ["deterministic"]
 
 
 @pytest.mark.parametrize(
@@ -380,6 +387,8 @@ def test_evaluator_cli_defaults_and_failure_contracts(monkeypatch):
 )
 def test_direct_script_cli_help_runs_cleanly(script_name):
     """Scripts documented as `python experiments/<file>.py` work without -m."""
+    if script_name == "export_wandb_offline_metrics.py":
+        pytest.importorskip("wandb")
     result = subprocess.run(
         [sys.executable, str(PAPER_REPRO_DIR / script_name), "--help"],
         cwd=REPO_ROOT,
@@ -830,34 +839,27 @@ def test_evaluate_simple_tag_audio_load_bundle_with_torchrl_specs(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "cmd",
+    "args, required_modules",
     [
-        [sys.executable, "-m", "experiments.pettingzoo_learning", "--help"],
-        [sys.executable, "-m", "experiments.duel_validity_eval", "--help"],
-        [sys.executable, "-m", "experiments.simple_communication_eval", "--help"],
-        [
-            sys.executable,
-            str(REPO_ROOT / "examples/python/multi-agent/pettingzoo_instance.py"),
-            "--help",
-        ],
-        [
-            sys.executable,
-            str(REPO_ROOT / "examples/python/multi-agent/pettingzoo_learning.py"),
-            "--help",
-        ],
-        [
-            sys.executable,
-            str(
-                REPO_ROOT
-                / "examples/python/multi-agent/pettingzoo_learning_benchmarl.py"
-            ),
-            "--help",
-        ],
+        (
+            ["-m", "experiments.pettingzoo_learning"],
+            ["torch", "torchrl", "benchmarl"],
+        ),
+        (["-m", "experiments.duel_validity_eval"], []),
+        (["-m", "experiments.simple_communication_eval"], ["torch", "torchrl"]),
+        (["examples/python/multi-agent/pettingzoo_instance.py"], []),
+        (["examples/python/multi-agent/pettingzoo_learning.py"], ["torch"]),
+        (
+            ["examples/python/multi-agent/pettingzoo_learning_benchmarl.py"],
+            ["torch", "torchrl", "benchmarl", "hydra"],
+        ),
     ],
 )
-def test_module_and_example_cli_help_runs_cleanly(cmd):
+def test_module_and_example_cli_help_runs_cleanly(args, required_modules):
+    for module in required_modules:
+        pytest.importorskip(module)
     result = subprocess.run(
-        cmd,
+        [sys.executable, *args, "--help"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

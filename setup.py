@@ -268,7 +268,13 @@ setup(
     author_email="mwydmuch@cs.put.poznan.pl",
     extras_require={
         "pettingzoo": ["pettingzoo>=1.24.0"],
-        "test": ["pytest", "pytest-xdist", "pytest-timeout", "psutil"],
+        "test": [
+            "pytest",
+            "pytest-xdist",
+            "pytest-timeout",
+            "psutil",
+            "pettingzoo>=1.24.0",
+        ],
         "dev": [
             "pytest",
             "pytest-xdist",
