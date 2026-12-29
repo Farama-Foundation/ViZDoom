@@ -1,0 +1,75 @@
+# Example Hydra configuration for training ViZDoom multi-agent scenarios with BenchMARL.
+#
+# Pulls BenchMARL's built-in algorithms, models, and base experiment defaults from `pkg://benchmarl.conf` via `hydra.searchpath`:
+#   python examples/python/multi-agent/pettingzoo_learning_benchmarl.py
+#   python examples/python/multi-agent/pettingzoo_learning_benchmarl.py algorithm=mappo
+#   python examples/python/multi-agent/pettingzoo_learning_benchmarl.py algorithm=ippo task.config_file=/path/to/custom.cfg task.num_agents=4
+#
+#   # Note: value-decomposition algorithms (vdn, qmix) average agent rewards into a shared team reward in BenchMARL and are best paired with cooperative scenarios:
+#   python examples/python/multi-agent/pettingzoo_learning_benchmarl.py algorithm=vdn task.config_file=/path/to/cooperative.cfg task.num_agents=4
+
+hydra:
+  searchpath:
+    - pkg://benchmarl.conf
+
+defaults:
+  - experiment: base_experiment
+  - algorithm: ippo
+  - task: vizdoom/pettingzoo
+  - model: layers/cnn
+  - model@critic_model: layers/cnn
+  - _self_
+
+seed: 0
+
+experiment:
+  prefer_continuous_actions: false
+  max_n_frames: 4096
+  on_policy_collected_frames_per_batch: 128
+  on_policy_n_envs_per_worker: 1
+  on_policy_n_minibatch_iters: 4
+  on_policy_minibatch_size: 32
+  off_policy_collected_frames_per_batch: 128
+  off_policy_n_envs_per_worker: 1
+  off_policy_n_optimizer_steps: 4
+  off_policy_train_batch_size: 32
+  # Reduce further when increasing resolution, num_agents, or frame_stack
+  off_policy_memory_size: 1024
+  evaluation: true
+  render: false
+  evaluation_interval: 2048
+  evaluation_episodes: 2
+  loggers: [csv]
+  create_json: false
+
+task:
+  # Explicit config paths (including an explicit multi_duel.cfg) use engine rewards
+  # unless frag_shaping is set to true; null defaults to packaged multi_duel.cfg + FragReward.
+  config_file: null
+  frag_shaping: false
+  num_agents: 2
+  resolution: "160X120"
+  skip_frames: 4
+  frame_stack: 1
+  timeout: null
+  port: 5029
+  netmode: 0
+  render_mode: null
+
+model:
+  cnn_num_cells: [32, 64, 64]
+  cnn_kernel_sizes: [8, 4, 3]
+  cnn_strides: [4, 2, 1]
+  cnn_paddings: 0
+  cnn_activation_class: torch.nn.ReLU
+  mlp_num_cells: [256]
+  mlp_activation_class: torch.nn.ReLU
+
+critic_model:
+  cnn_num_cells: [32, 64, 64]
+  cnn_kernel_sizes: [8, 4, 3]
+  cnn_strides: [4, 2, 1]
+  cnn_paddings: 0
+  cnn_activation_class: torch.nn.ReLU
+  mlp_num_cells: [256]
+  mlp_activation_class: torch.nn.ReLU

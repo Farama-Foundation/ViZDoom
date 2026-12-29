@@ -7,7 +7,7 @@ the scenario can be a ``.cfg`` path or a scenario name (looked up in
 is taken from the cfg's ``doom_scenario_path`` (or ``--wad``).
 
 Every player runs in its own process with the training game setup
-(``vizdoom.pettingzoo_wrapper.base_env_common.configure_doom_game``), plays a
+(``vizdoom.pettingzoo_wrapper.core.base_env.configure_doom_game``), plays a
 seeded scripted policy for T steps and saves its egocentric screen, pose,
 notifications and audio buffer; the map lines (plus pits and gates for UDMF maps)
 are read from the WAD.
@@ -95,11 +95,17 @@ def scripted_action(n_buttons, rng):
     return (rng.random(n_buttons) < 0.3).astype(float).tolist()
 
 
+def ensure_audio_window(game, skip):
+    """Retain every tic between snapshots for the WAV export."""
+    if game.is_audio_buffer_enabled() and game.get_audio_buffer_size() < skip:
+        game.set_audio_buffer_size(skip)
+
+
 def player(idx, args, queue):
     # own process group, so the parent can stop the engine processes this player starts
     os.setpgrp()
     import vizdoom as vzd
-    from vizdoom.pettingzoo_wrapper.base_env_common import configure_doom_game
+    from vizdoom.pettingzoo_wrapper.core.base_env import configure_doom_game
 
     game = configure_doom_game(
         config_path=str(args.cfg),
@@ -123,6 +129,7 @@ def player(idx, args, queue):
         game.add_available_game_variable(var)
     game.set_objects_info_enabled(True)
     game.set_screen_format(vzd.ScreenFormat.RGB24)
+    ensure_audio_window(game, args.skip)
     game.init()
     rate = (
         sampling_rate_hz(game.get_audio_sampling_rate())

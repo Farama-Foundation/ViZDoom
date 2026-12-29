@@ -50,13 +50,27 @@ package_data = [
 
 # Add subpackages
 def add_subpackage(dir_path):
-    shutil.copytree(dir_path, os.path.join(package_path, dir_path))
+    dest = os.path.join(package_path, dir_path)
+    shutil.copytree(
+        dir_path,
+        dest,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"),
+    )
     packages.append(f"vizdoom.{dir_path}")
     package_data.append(f"{dir_path}/*")
+    for root, dirs, _ in os.walk(dest):
+        dirs.sort()
+        for subdir in dirs:
+            sub_abs = os.path.join(root, subdir)
+            if os.path.isfile(os.path.join(sub_abs, "__init__.py")):
+                rel = os.path.relpath(sub_abs, package_path)
+                packages.append(f"vizdoom.{rel.replace(os.sep, '.')}")
+                package_data.append(f"{rel.replace(os.sep, '/')}/*")
 
 
 add_subpackage("scenarios")
 add_subpackage("gymnasium_wrapper")
+add_subpackage("pettingzoo_wrapper")
 
 # Platform specific package data
 if platform.startswith("win"):
@@ -253,10 +267,18 @@ setup(
     author="Marek Wydmuch, Michał Kempka, Wojciech Jaśkowski, Farama Foundation, and the respective contributors",
     author_email="mwydmuch@cs.put.poznan.pl",
     extras_require={
-        "test": ["pytest", "pytest-xdist", "pytest-timeout", "psutil"],
+        "pettingzoo": ["pettingzoo>=1.24.0"],
+        "test": [
+            "pytest",
+            "pytest-xdist",
+            "pytest-timeout",
+            "psutil",
+            "pettingzoo>=1.24.0",
+        ],
         "dev": [
             "pytest",
             "pytest-xdist",
+            "pytest-rerunfailures",
             "pytest-timeout",
             "psutil",
             "pybind11-stubgen",

@@ -15,6 +15,19 @@ Benchmarks Gymnasium vectorized ViZDoom environments for different vectorization
 Contains an example of training PPO agents with stable-baselines3 on ViZDoom Gymnasium environments.
 
 
+## PettingZoo wrapper examples
+The following examples in `multi-agent/` demonstrate how to use the multi-agent PettingZoo `ParallelEnv` wrapper for ViZDoom.
+
+- [multi-agent/pettingzoo_instance.py](multi-agent/pettingzoo_instance.py)
+Runs random multi-agent rollouts on any built-in multi-agent scenario or custom `.cfg` file with [PettingZoo](https://pettingzoo.farama.org/).
+
+- [multi-agent/pettingzoo_learning.py](multi-agent/pettingzoo_learning.py)
+Minimal pure-PyTorch shared-policy PPO example training multiple agents on ViZDoom PettingZoo environments.
+
+- [multi-agent/pettingzoo_learning_benchmarl.py](multi-agent/pettingzoo_learning_benchmarl.py) and [multi-agent/benchmarl_config.yaml](multi-agent/benchmarl_config.yaml)
+Multi-agent RL training example using [BenchMARL](https://github.com/facebookresearch/BenchMARL)'s Hydra workflow (`algorithm=ippo|mappo|...`, or `vdn`/`qmix` on cooperative scenarios) on ViZDoom PettingZoo environments.
+
+
 ## Original ViZDoom API examples
 The following examples demonstrate how to use the original ViZDoom API.
 

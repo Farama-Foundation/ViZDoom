@@ -1,0 +1,366 @@
+#include "zcommon.acs"
+
+// multi_duel_hide_and_seek.wad behaviour (asymmetric shooter vs dodger round)
+//
+//  * player 0 is the SHOOTER, player 1 the HIDER (matches HideAndSeekRewardWrapper)
+//  * the corridor has two 296-deep strips separated by an instant-death pit;
+//    the strip sides are flipped at random per map load. The shooter is
+//    confined to the back 96 units of its strip by a player-blocking gate line
+//    (line id 1 north / 2 south, toggled with Line_SetBlocking); the hider may
+//    use its whole strip. Rockets fly over the gate.
+//  * the shooter spawns uniformly in its zone facing the pit with +-15 deg of
+//    yaw jitter; the hider spawns uniformly over its strip facing the pit.
+//  * rocket metering: the shooter holds at most ONE rocket; the next one is
+//    granted ROCKET_INTERVAL_TICS after the previous launch, ROCKET_BUDGET per
+//    round. Counts are exact (GiveInventory is scaled by the skill ammo factor).
+//    The launcher is DuelRocketLauncher (DECORATE lump): the vanilla
+//    RocketLauncher minus +WEAPON.NOAUTOFIRE, because with that flag a HELD
+//    attack button never fires again once the launcher has clicked empty, i.e.
+//    a policy holding ATTACK would get exactly one rocket per round. The
+//    projectile is the vanilla Rocket.
+//  * EARLY_END_TICS after the last rocket of the budget is gone (hider still
+//    alive) hs_round_over (USER53) flips to 1; the wrapper ends the round as
+//    hider_escape. The map itself is never exited from ACS.
+//  * evaluation turret: `puke 10 <sigma_millideg>` makes ACS fire the rockets
+//    itself from the shooter's body at the hider's true bearing plus noise
+//    (std sigma, sum of 3 uniforms) with the same cadence/budget; the
+//    shooter's launcher is kept empty meanwhile. `puke 11` disables it. The
+//    request is stored in a global so it survives new_episode() (changemap).
+//  * exports (read as USERxx game variables):
+//      51 shooter rockets in hand, 52 rockets still to be granted this round,
+//      53 round-over flag (budget spent + grace elapsed),
+//      54/55 alive flags shooter/hider, 56 rockets fired this round (launcher
+//      or turret), 57/58 line of sight shooter->hider / hider->shooter,
+//      59/60 |yaw error| shooter->hider / hider->shooter in millidegrees
+
+#define SHOOTER 0
+#define HIDER 1
+#define ROCKET_BUDGET 20
+#define ROCKET_INTERVAL_TICS 70   // 2 s between launches (rocket flight ~30-50 tics)
+#define EARLY_END_TICS 105        // 3 s grace after the last rocket is gone
+// The turret may not fire before this map tic: the PettingZoo env advances 35
+// setup tics after every new_episode() (_RESET_SETTLE_TICS) before the first
+// policy step, and the earliest a learned shooter can launch is ~tic 45
+// (first step at tic 36-39 + 8 tics of fire animation). Without this the
+// first turret rocket would already be in flight when the round starts.
+#define TURRET_FIRST_SHOT_TIC 45
+#define PLAYER_TID_BASE 1000
+#define ROCKET_TID 2000
+#define GATE_NORTH 1
+#define GATE_SOUTH 2
+#define SHOOTER_YAW_JITTER 2731   // 15 deg in fixed-point angle units (65536 = 360 deg)
+#define ROCKET_SPEED 20.0
+#define ROCKET_SPAWN_HEIGHT 32.0
+#define ROCKET_SPAWN_OFFSET 24.0
+
+int duel_flip = 0;            // 0: shooter north / hider south, 1: swapped
+int duel_layout_ready = 0;    // drawn by the first spawn of the map (NOT by OPEN, see below)
+int rockets_granted = 0;      // launcher rockets handed to the shooter so far
+int rockets_fired = 0;
+int shooter_ammo_prev = 0;
+int next_rocket_tic = 0;      // level tic at which the next rocket may be granted/fired
+int budget_spent_tic = -1;    // level tic at which the last rocket of the budget left
+
+global int 51:hs_shooter_ammo;
+global int 52:hs_rockets_remaining;
+global int 53:hs_round_over;
+global int 54:hs_shooter_alive;
+global int 55:hs_hider_alive;
+global int 56:hs_rockets_fired;
+global int 57:hs_shooter_los;
+global int 58:hs_hider_los;
+global int 59:hs_shooter_yaw_error_mdeg;
+global int 60:hs_hider_yaw_error_mdeg;
+global int 61:hs_turret_mode;   // 0 off, otherwise sigma_millideg + 1 (persists across maps)
+
+function int AbsYawErrorMillidegrees(int observer, int target)
+{
+    int dx = GetActorX(target) - GetActorX(observer);
+    int dy = GetActorY(target) - GetActorY(observer);
+    int diff = VectorAngle(dx, dy) - GetActorAngle(observer);
+    while (diff <= -0.5) diff += 1.0;
+    while (diff > 0.5) diff -= 1.0;
+    if (diff < 0) diff = -diff;
+
+    int scaled = diff * 360;
+    int whole_degrees = scaled >> 16;
+    int remainder = scaled & 65535;
+    return whole_degrees * 1000 + ((remainder * 1000) >> 16);
+}
+
+function int PlayerAlive(int tid)
+{
+    return ThingCount(T_NONE, tid) > 0 && GetActorProperty(tid, APROP_Health) > 0;
+}
+
+// Exact rocket counts (GiveInventory is scaled by the skill ammo factor, x2 on
+// skill 5, and the launcher pickup grants rockets of its own). Two versions:
+// CheckActorInventory does not accept tid 0 as "activator".
+function void SetRocketsSelf(int n)
+{
+    int have = CheckInventory("RocketAmmo");
+    if (have < n)
+    {
+        GiveInventory("RocketAmmo", n - have);
+        have = CheckInventory("RocketAmmo");
+    }
+    if (have > n) TakeInventory("RocketAmmo", have - n);
+}
+
+function void SetRocketsTid(int tid, int n)
+{
+    int have = CheckActorInventory(tid, "RocketAmmo");
+    if (have < n)
+    {
+        GiveActorInventory(tid, "RocketAmmo", n - have);
+        have = CheckActorInventory(tid, "RocketAmmo");
+    }
+    if (have > n) TakeActorInventory(tid, "RocketAmmo", have - n);
+}
+
+// Strip geometry (see paper_repro/wad/build_multi_duel_hide_and_seek_wad.py):
+// walls at x = -384 / 128; north strip flat for y in [120, 416], south strip
+// for y in [-544, -248]; the pit edge has 64-unit 45-degree chamfers at both
+// walls; gate lines at y = 320 (north) and y = -448 (south).
+function int InNorthChamfer(int x, int y)
+{
+    int edge = 120.0;
+    if (x < -320.0) edge = 120.0 + (-320.0 - x);
+    if (x > 64.0) edge = 120.0 + (x - 64.0);
+    return y < edge + 24.0;
+}
+
+function int InSouthChamfer(int x, int y)
+{
+    int edge = -248.0;
+    if (x < -320.0) edge = -248.0 - (-320.0 - x);
+    if (x > 64.0) edge = -248.0 - (x - 64.0);
+    return y > edge - 24.0;
+}
+
+// Map-scope variables are reset on every map load, so the first player that
+// spawns in a round draws the side assignment and every later ENTER/RESPAWN of
+// that round reuses it. Not done in OPEN: ZDoom queues ACS scripts LIFO and in
+// deathmatch P_SetupLevel queues OPEN before the ENTER scripts, so ENTER would
+// run first with the default value.
+function void RoundSpawn(void)
+{
+    int pn = PlayerNumber();
+
+    if (duel_layout_ready == 0)
+    {
+        duel_flip = Random(0, 1);
+        duel_layout_ready = 1;
+        // confine the shooter to the back of its strip, free the hider's strip
+        if (duel_flip == 0)
+        {
+            Line_SetBlocking(GATE_NORTH, BLOCKF_PLAYERS, 0);
+            Line_SetBlocking(GATE_SOUTH, 0, BLOCKF_PLAYERS);
+        }
+        else
+        {
+            Line_SetBlocking(GATE_SOUTH, BLOCKF_PLAYERS, 0);
+            Line_SetBlocking(GATE_NORTH, 0, BLOCKF_PLAYERS);
+        }
+    }
+
+    // Follow the player's current body with a fixed TID. The previous body
+    // stays as a corpse for a while, so drop its TID first.
+    Thing_ChangeTID(PLAYER_TID_BASE + pn, 0);
+    Thing_ChangeTID(0, PLAYER_TID_BASE + pn);
+
+    int is_shooter = pn == SHOOTER;
+    int north = (is_shooter && duel_flip == 0) || (!is_shooter && duel_flip == 1);
+    int y_lo, y_hi, y_mid, angle;
+    if (north) angle = 0.75;    // 270 deg, facing south
+    else       angle = 0.25;    //  90 deg, facing north
+    if (is_shooter)
+    {
+        // back 96 units of the strip (behind the gate), 20 units off the walls
+        if (north) { y_lo = 340.0;  y_hi = 396.0;  y_mid = 368.0; }
+        else       { y_lo = -524.0; y_hi = -468.0; y_mid = -496.0; }
+    }
+    else
+    {
+        // whole 296-deep strip
+        if (north) { y_lo = 160.0;  y_hi = 396.0;  y_mid = 368.0; }
+        else       { y_lo = -524.0; y_hi = -288.0; y_mid = -496.0; }
+    }
+
+    int placed = 0;
+    for (int tries = 0; tries < 20 && !placed; tries++)
+    {
+        int x = Random(-352.0, 96.0);
+        int y = Random(y_lo, y_hi);
+        if (north && InNorthChamfer(x, y)) continue;
+        if (!north && InSouthChamfer(x, y)) continue;
+        placed = SetActorPosition(0, x, y, GetActorZ(0), 0);
+    }
+    if (!placed)
+    {
+        // never leave the player on the engine spot: it may be on the wrong side
+        SetActorPosition(0, -128.0, y_mid, GetActorZ(0), 0);
+    }
+    if (is_shooter) angle += Random(-SHOOTER_YAW_JITTER, SHOOTER_YAW_JITTER);
+    SetActorAngle(0, angle);
+
+    ClearInventory();
+    if (is_shooter)
+    {
+        GiveInventory("DuelRocketLauncher", 1);
+        SetWeapon("DuelRocketLauncher");
+        if (hs_turret_mode != 0 || rockets_granted >= ROCKET_BUDGET)
+        {
+            SetRocketsSelf(0);
+        }
+        else
+        {
+            // first rocket of the round (a respawn mid-round keeps the metering state)
+            if (rockets_granted == 0) rockets_granted = 1;
+            SetRocketsSelf(1);
+        }
+        shooter_ammo_prev = CheckInventory("RocketAmmo");
+    }
+}
+
+script 1 ENTER   { RoundSpawn(); }
+script 2 RESPAWN { RoundSpawn(); }
+
+// Evaluation turret control (see header). Idempotent, safe to send every round.
+// `net`: in a netgame without sv_cheats, puke only runs NET scripts.
+script 10 (int sigma_mdeg) net
+{
+    if (sigma_mdeg < 0) sigma_mdeg = 0;
+    hs_turret_mode = sigma_mdeg + 1;
+}
+
+script 11 (void) net
+{
+    hs_turret_mode = 0;
+}
+
+// Fire one rocket from the shooter's body at the hider: true bearing plus
+// noise with standard deviation sigma (sum of three uniforms). The projectile
+// is spawned by the shooter (kill/damage credit) and its velocity is set
+// exactly, because SpawnProjectile only takes a byte angle.
+function void TurretFire(int shooter_tid, int hider_tid, int sigma_mdeg)
+{
+    int dx = GetActorX(hider_tid) - GetActorX(shooter_tid);
+    int dy = GetActorY(hider_tid) - GetActorY(shooter_tid);
+    int angle = VectorAngle(dx, dy);
+    if (sigma_mdeg > 0)
+    {
+        // millidegrees -> fixed-point angle units: * 65536 / 360000
+        int s = (sigma_mdeg << 16) / 360000;
+        angle += Random(-s, s) + Random(-s, s) + Random(-s, s);
+    }
+    angle &= 0xFFFF;
+    SetActorAngle(shooter_tid, angle);
+
+    Thing_ChangeTID(ROCKET_TID, 0);
+    SpawnProjectile(shooter_tid, "Rocket", angle >> 8, 160, 0, 0, ROCKET_TID);
+    if (ThingCount(T_NONE, ROCKET_TID) > 0)
+    {
+        SetActorPosition(
+            ROCKET_TID,
+            GetActorX(shooter_tid) + FixedMul(cos(angle), ROCKET_SPAWN_OFFSET),
+            GetActorY(shooter_tid) + FixedMul(sin(angle), ROCKET_SPAWN_OFFSET),
+            GetActorZ(shooter_tid) + ROCKET_SPAWN_HEIGHT,
+            0);
+        SetActorVelocity(
+            ROCKET_TID,
+            FixedMul(cos(angle), ROCKET_SPEED),
+            FixedMul(sin(angle), ROCKET_SPEED),
+            0, 0, 0);
+        SetActorAngle(ROCKET_TID, angle);
+    }
+}
+
+// Rocket metering, turret and diagnostics; runs every tic.
+script 4 OPEN
+{
+    hs_shooter_ammo = 0;
+    hs_rockets_remaining = ROCKET_BUDGET;
+    hs_round_over = 0;
+    hs_shooter_alive = 0;
+    hs_hider_alive = 0;
+    hs_rockets_fired = 0;
+    hs_shooter_los = 0;
+    hs_hider_los = 0;
+    hs_shooter_yaw_error_mdeg = 0;
+    hs_hider_yaw_error_mdeg = 0;
+
+    int shooter_tid = PLAYER_TID_BASE + SHOOTER;
+    int hider_tid = PLAYER_TID_BASE + HIDER;
+    if (hs_turret_mode != 0) next_rocket_tic = TURRET_FIRST_SHOT_TIC;
+
+    while (TRUE)
+    {
+        int shooter_alive = PlayerInGame(SHOOTER) && PlayerAlive(shooter_tid);
+        int hider_alive = PlayerInGame(HIDER) && PlayerAlive(hider_tid);
+        int now = Timer();
+
+        if (shooter_alive)
+        {
+            int have = CheckActorInventory(shooter_tid, "RocketAmmo");
+            if (hs_turret_mode != 0)
+            {
+                // the learned shooter never fires while the turret is active
+                if (have > 0) { SetRocketsTid(shooter_tid, 0); have = 0; }
+                if (hider_alive && rockets_fired < ROCKET_BUDGET && now >= next_rocket_tic)
+                {
+                    TurretFire(shooter_tid, hider_tid, hs_turret_mode - 1);
+                    rockets_fired++;
+                    rockets_granted = rockets_fired;
+                    next_rocket_tic = now + ROCKET_INTERVAL_TICS;
+                    if (rockets_fired >= ROCKET_BUDGET) budget_spent_tic = now;
+                }
+            }
+            else
+            {
+                if (have < shooter_ammo_prev)
+                {
+                    // launch detected
+                    rockets_fired += shooter_ammo_prev - have;
+                    next_rocket_tic = now + ROCKET_INTERVAL_TICS;
+                    if (rockets_granted >= ROCKET_BUDGET) budget_spent_tic = now;
+                }
+                if (have == 0 && rockets_granted < ROCKET_BUDGET && now >= next_rocket_tic)
+                {
+                    SetRocketsTid(shooter_tid, 1);
+                    rockets_granted++;
+                    have = 1;
+                }
+            }
+            shooter_ammo_prev = have;
+            hs_shooter_ammo = have;
+        }
+        else
+        {
+            hs_shooter_ammo = 0;
+        }
+
+        hs_rockets_remaining = ROCKET_BUDGET - rockets_granted;
+        hs_rockets_fired = rockets_fired;
+        if (budget_spent_tic >= 0 && now - budget_spent_tic >= EARLY_END_TICS)
+            hs_round_over = 1;
+
+        hs_shooter_alive = shooter_alive;
+        hs_hider_alive = hider_alive;
+        if (shooter_alive && hider_alive)
+        {
+            hs_shooter_los = CheckSight(shooter_tid, hider_tid, 0);
+            hs_hider_los = CheckSight(hider_tid, shooter_tid, 0);
+            hs_shooter_yaw_error_mdeg = AbsYawErrorMillidegrees(shooter_tid, hider_tid);
+            hs_hider_yaw_error_mdeg = AbsYawErrorMillidegrees(hider_tid, shooter_tid);
+        }
+        else
+        {
+            hs_shooter_los = 0;
+            hs_hider_los = 0;
+            hs_shooter_yaw_error_mdeg = 0;
+            hs_hider_yaw_error_mdeg = 0;
+        }
+        Delay(1);
+    }
+}

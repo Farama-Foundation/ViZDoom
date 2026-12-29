@@ -458,10 +458,25 @@ def contract_probe(
             resolution="160X120",
             frame_stack=1,
             skip_frames=skip,
-            enable_video=False,
             seed=seed,
             port=port,
         )
+
+    def _idle_actions():
+        import numpy as np
+        from gymnasium import spaces
+
+        actions = {}
+        for agent in env.agents:
+            space = env.action_space(agent)
+            if isinstance(space, spaces.Discrete):
+                actions[agent] = 0
+            elif isinstance(space, spaces.MultiDiscrete):
+                actions[agent] = np.zeros(space.shape, dtype=np.int64)
+            else:
+                actions[agent] = np.zeros(space.shape, dtype=space.dtype)
+        return actions
+
     failures_before = len(report.failures)
     try:
         for episode in range(episodes):
@@ -478,7 +493,7 @@ def contract_probe(
                     )
             ended = False
             for step in range(idle_steps):
-                _, _, term, trunc, infos = env.step(dict.fromkeys(env.agents, 0))
+                _, _, term, trunc, infos = env.step(_idle_actions())
                 for agent, info in infos.items():
                     for problem in compare(info, expect_idle):
                         report.failures.append(
@@ -505,7 +520,7 @@ def contract_probe(
                     limit = math.ceil(timeout_tics / skip) + 8 - idle_steps
                     steps = 0
                     while env.agents and steps < limit:
-                        _, _, term, trunc, _ = env.step(dict.fromkeys(env.agents, 0))
+                        _, _, term, trunc, _ = env.step(_idle_actions())
                         steps += 1
                         if all(term.get(a) or trunc.get(a) for a in term):
                             break
