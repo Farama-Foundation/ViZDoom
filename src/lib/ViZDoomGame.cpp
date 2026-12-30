@@ -35,6 +35,7 @@
 #include <boost/algorithm/string/join.hpp>
 #include <boost/filesystem.hpp> // for reading the shared object/dll path
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
@@ -195,6 +196,7 @@ namespace vizdoom {
     void DoomGame::resetState() {
         this->lastMapTic = 0;
         this->nextStateNumber = 1;
+        std::fill(this->nextAction.begin(), this->nextAction.end(), 0.0);
 
         this->updateState();
 

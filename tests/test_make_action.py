@@ -160,6 +160,21 @@ def test_keyword_arguments():
     game.advance_action(tics=1)
 
 
+def test_new_episode_clears_last_action():
+    game = _init_game()
+    try:
+        game.make_action([1, 0, 1])
+        game.set_action([0, 1, 0])
+        game.new_episode()
+        assert game.get_last_action() == [0, 0, 0]
+
+        # Advancing without new input must not restore the previous episode's action.
+        game.advance_action()
+        assert game.get_last_action() == [0, 0, 0]
+    finally:
+        game.close()
+
+
 def test_advance_action():
     game = _init_game()
 
